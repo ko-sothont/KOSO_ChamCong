@@ -1,0 +1,176 @@
+@page "/nghi-phep"
+@attribute [Authorize]
+@inherits PageBase
+@inject LeaveService Leave
+@inject AttendanceService Att
+
+<PageTitle>Nghỉ phép · Chấm công</PageTitle>
+
+<section class="band"><div class="wrap">
+    <h2>Nghỉ phép</h2>
+    <p class="sub">Chọn loại nghỉ từ danh mục, xem ngay số ngày còn lại. Đơn được duyệt sẽ tự ghi vào bảng công và báo lên Group Off.</p>
+    <div class="lv3">
+        <form class="lcard lf" @onsubmit="Send" @onsubmit:preventDefault><h3>Tạo đơn nghỉ</h3>
+            <label>Người nghỉ<select @bind="_f.EmployeeId" @bind:after="() => Guard(Recalc)" required>
+                @if (_meEmp != null) { <option value="@_meEmp.Id">@_meEmp.Name (bạn)</option> }
+                else { <option value="">— Chọn người nghỉ —</option> }
+                @if (_others.Count > 0)
+                {
+                    <optgroup label="Tạo hộ nhân viên khác">
+                        @foreach (var e in _others) { <option value="@e.Id">@e.Name@(e.JobTitle != null ? " · " + e.JobTitle : "")</option> }
+                    </optgroup>
+                }
+            </select></label>
+            <div><div style="font-size:14px;color:var(--mute);margin-bottom:6px">Loại nghỉ</div>
+                <div class="ltypes">
+                    @foreach (var t in _types)
+                    {
+                        <label><input type="radio" name="ltype" checked="@(_f.TypeCode == t.Code)" @onchange="() => SetType(t.Code)" />@t.Name</label>
+                    }
+                </div></div>
+            <div class="row"><label>Từ ngày<input type="date" @bind="_f.From" @bind:after="() => Guard(Recalc)" required /></label><label>Đến ngày<input type="date" @bind="_f.To" @bind:after="() => Guard(Recalc)" required /></label></div>
+            <label hidden="@(_f.From != _f.To)">Buổi<select @bind="_f.Part" @bind:after="() => Guard(Recalc)"><option value="full">Cả ngày</option><option value="am">Buổi sáng</option><option value="pm">Buổi chiều</option></select></label>
+            @if (_type?.Hint != null) { <div class="lhint">@_type.Hint</div> }
+            <label hidden="@(!(_type?.NeedNote ?? false) && _f.TypeCode != "R")">Nội dung<textarea @bind="_f.Reason" rows="3" maxlength="300" placeholder="Ghi rõ lý do nghỉ"></textarea></label>
+            <label>Người duyệt<select @bind="_f.ApproverId">
+                @if (_approvers.Count == 0) { <option value="">Admin cao nhất duyệt</option> }
+                @foreach (var a in _approvers) { <option value="@a.EmpId">@a.Name · @a.As</option> }
+            </select></label>
+            <div class="bal">Số ngày nghỉ: <b>@Fmt.Num(_days)</b>@if (_f.TypeCode == "P") {<span> · Phép năm còn <b>@Fmt.Num(_left)</b> ngày</span>}</div>
+            @if (Error != null) { <div class="err">@Error</div> }
+            <button>Gửi đơn</button>
+        </form>
+
+        <div class="lcard"><h3>Đơn nghỉ</h3>
+            <div class="ltabs">
+                <button type="button" class="ghost @(_tab == "wait" ? "on" : "")" @onclick='() => _tab = "wait"'>Chờ duyệt</button>
+                <button type="button" class="ghost @(_tab == "mine" ? "on" : "")" @onclick='() => _tab = "mine"'>Của tôi</button>
+                <button type="button" class="ghost @(_tab == "all" ? "on" : "")" @onclick='() => _tab = "all"'>@(Access.Full() ? "Tất cả" : "Của tôi và nhân viên")</button>
+            </div>
+            <div class="lreq">
+                @{ var list = Filtered(); }
+                @if (list.Count == 0) { <p class="sub">Không có đơn nào.</p> }
+                @foreach (var l in list)
+                {
+                    var t = _allTypes.FirstOrDefault(x => x.Code == l.TypeCode);
+                    <div class="lr @(l.Status == "revoked" ? "rv" : l.Status)">
+                        <div class="hd"><b>@(Access.Emp(l.EmployeeId)?.Name ?? l.EmployeeId)</b><span class="st @(l.Status == "revoked" ? "rv" : l.Status)">@LeaveService.StatusNames[l.Status]</span></div>
+                        <div><b>@(t?.Name ?? l.TypeCode)</b> · @LeaveService.Range(l) · @Fmt.Num(l.Days) ngày</div>
+                        @if (!string.IsNullOrEmpty(l.Reason)) { <div class="sub" style="margin:0">@l.Reason</div> }
+                        <div class="sub" style="margin:0;font-size:13px">Người duyệt: @(Access.Emp(l.ApproverId)?.Name ?? "Admin")@if (l.DecidedAt != null) {<span> · @(Access.Emp(l.DecidedBy)?.Name ?? "Admin") @(l.Status == "ok" ? "duyệt" : l.Status == "no" ? "từ chối" : "thu hồi") lúc @l.DecidedAt.Value.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")@(l.DecidedReason != null ? ": " + l.DecidedReason : "")</span>}</div>
+                        @if (l.Status == "wait" && Leave.CanDecide(l))
+                        {
+                            <div class="btns"><button type="button" class="ghost" @onclick="() => AskReason(l, false)">Từ chối</button><button type="button" @onclick="() => Approve(l)">Duyệt</button></div>
+                        }
+                        @if (l.Status == "ok" && Access.IsAdmin())
+                        {
+                            <div class="btns"><button type="button" class="ghost" @onclick="() => AskReason(l, true)">Thu hồi</button></div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+
+        <aside class="feed" aria-label="Group Off"><div class="fh"><b># Group Off</b><span>@_feed.Count</span></div>
+            <div class="fb">
+                @foreach (var g in _feed.GroupBy(x => x.At.ToOffset(TimeSpan.FromHours(7)).ToString("MM/yyyy")))
+                {
+                    <details open="@(g.Key == Access.Clock.Today.ToString("MM/yyyy"))"><summary>Tháng @g.Key (@g.Count())</summary>
+                        @foreach (var x in g)
+                        {
+                            <div class="msg"><span>@x.Text</span><time>@x.At.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</time></div>
+                        }
+                    </details>
+                }
+            </div>
+        </aside>
+    </div>
+</div></section>
+
+<dialog id="lrdlg"><form class="lf" @onsubmit="Decide" @onsubmit:preventDefault>
+    <h3>@(_revoke ? "Thu hồi đơn nghỉ" : "Từ chối đơn nghỉ")</h3>
+    <label>Lý do<textarea @bind="_why" rows="3" maxlength="300" required></textarea></label>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("lrdlg")'>Đóng</button><button>@(_revoke ? "Thu hồi" : "Từ chối")</button></div>
+</form></dialog>
+
+@code {
+    private LeaveForm _f = new();
+    private Employee? _meEmp;
+    private List<Employee> _others = [];
+    private List<LeaveType> _types = [], _allTypes = [];
+    private LeaveType? _type;
+    private IReadOnlyList<Choice> _approvers = [];
+    private decimal _days, _left;
+    private string _tab = "wait";
+    private IReadOnlyList<LeaveRequest> _list = [];
+    private IReadOnlyList<GroupFeed> _feed = [];
+    private LeaveRequest? _target;
+    private bool _revoke;
+    private string _why = "";
+
+    protected override async Task ReloadAsync()
+    {
+        var ctx = await Att.RuleContextAsync();
+        _allTypes = ctx.LeaveTypes.Values.OrderBy(t => t.Sort).ToList();
+        _types = _allTypes.Where(t => t.Active).ToList();
+        _meEmp = Access.Emp(Access.MeEmp());
+        _others = Access.VisibleEmployees().Where(e => e.Id != _meEmp?.Id && !Access.IsLeft(e.Id) && (Access.IsAdmin() || Access.Manages(e.Id))).ToList();
+        if (_f.From == default)
+        {
+            _f = new LeaveForm { EmployeeId = _meEmp?.Id ?? "", TypeCode = _types.FirstOrDefault()?.Code ?? "P", From = ctx.Today.AddDays(1), To = ctx.Today.AddDays(1) };
+            await Recalc();
+        }
+        _list = await Leave.ListAsync();
+        _feed = await Leave.GroupOffAsync();
+        if (_tab == "wait" && !_list.Any(l => l.Status == "wait")) _tab = "mine";
+    }
+
+    private List<LeaveRequest> Filtered() => _tab switch
+    {
+        "wait" => _list.Where(l => l.Status == "wait").ToList(),
+        "mine" => _list.Where(l => l.EmployeeId == Access.MeEmp()).ToList(),
+        _ => _list.ToList(),
+    };
+
+    private Task SetType(string code) => Guard(() => { _f.TypeCode = code; return Recalc(); });
+
+    private async Task Recalc()
+    {
+        if (_f.To < _f.From) _f.To = _f.From;
+        _type = _types.FirstOrDefault(t => t.Code == _f.TypeCode);
+        _days = await Leave.CountDaysAsync(_f.From, _f.To, _f.From == _f.To ? _f.Part : "full");
+        if (!string.IsNullOrEmpty(_f.EmployeeId))
+        {
+            _approvers = await Leave.ApproverChoicesAsync(_f.EmployeeId);
+            if (_approvers.All(a => a.EmpId != _f.ApproverId)) _f.ApproverId = _approvers.FirstOrDefault()?.EmpId;
+            _left = await Leave.AnnualLeftAsync(_f.EmployeeId, _f.From.Year);
+        }
+    }
+
+    private async Task Send()
+    {
+        if (await Run(() => Leave.SubmitAsync(_f), "Đã gửi đơn nghỉ"))
+        {
+            _f.Reason = null;
+            await Recalc();
+        }
+    }
+
+    private Task Approve(LeaveRequest l) => Run(() => Leave.ApproveAsync(l.Id), "Đã duyệt đơn nghỉ");
+
+    private async Task AskReason(LeaveRequest l, bool revoke)
+    {
+        Error = null; _target = l; _revoke = revoke; _why = "";
+        await ShowDialog("lrdlg");
+    }
+
+    private async Task Decide()
+    {
+        if (_target == null) return;
+        var ok = _revoke
+            ? await Run(() => Leave.RevokeAsync(_target.Id, _why), "Đã thu hồi đơn nghỉ")
+            : await Run(() => Leave.RejectAsync(_target.Id, _why), "Đã từ chối đơn nghỉ");
+        if (ok) await CloseDialog("lrdlg");
+    }
+}

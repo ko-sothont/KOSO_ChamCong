@@ -1,0 +1,135 @@
+@page "/bang-cong"
+@attribute [Authorize]
+@inherits PageBase
+@inject AttendanceService Att
+
+<PageTitle>Bảng công · Chấm công</PageTitle>
+
+<section class="band"><div class="wrap">
+    <h2>Bảng công tháng</h2>
+    <p class="sub">Công chuẩn tháng: @Fmt.Num(_grid?.StdDays ?? 0). Bấm vào một ô để sửa giờ vào, giờ ra.</p>
+    <div class="mhead">
+        <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>
+        <span class="sp"></span>
+    </div>
+    <div class="legend"><span><i class="c-x" style="width:auto;padding:0 4px">8</i>Số giờ công, làm tròn xuống 30 phút</span><span><i class="c-ng" style="width:auto;padding:0 4px">−4</i>Giờ âm (nghỉ điều chỉnh)</span><span><i style="box-shadow:inset 0 0 0 2px #3b82f6;background:light-dark(#dbeafe,#14284a)">8</i>Nhân viên sửa khi được mở lại</span><span><i style="width:auto;padding:0 4px;color:#1b7f3b;font-style:normal;font-weight:700">+2</i>OT đã duyệt</span><span><i style="width:auto;padding:0 4px;color:var(--amber);font-style:normal;font-weight:700">+2</i>OT chờ duyệt</span><span><i class="c-m" style="width:auto;padding:0 4px">7,5</i>Có đi muộn</span><span><i class="c-h" style="width:auto;padding:0 4px">4,5</i>Chưa đủ công</span><span><i class="c-p">P</i>Phép năm</span><span><i class="c-x">CT</i>Công tác</span><span><i class="c-p">O</i>Ốm</span><span><i class="c-p">K</i>Không lương</span><span><i class="c-l">L</i>Lễ</span><span><i class="c-v">V</i>Vắng</span><span><i class="c-h">½P</i>Nửa ngày phép</span><span><i class="c-w">•</i>Chưa ra ca</span><span><i class="c-o">+</i>Làm ngày nghỉ</span><span><i style="box-shadow:inset 0 0 0 2px var(--amber);background:light-dark(#fff3d6,#3a2a0c)">8</i>Nhân viên tự sửa giờ</span><span><i style="box-shadow:inset 0 0 0 2px #8b5cf6;background:light-dark(#efe9ff,#271c46)">8</i>Quản lý / Admin sửa hoặc chấm hộ</span></div>
+    @if (_grid != null)
+    {
+        var today = _grid.Ctx.Today;
+        <div class="scroll"><table class="g" id="grid">
+            <thead><tr><th class="nm">Nhân viên</th>
+                @foreach (var d in _grid.Days)
+                {
+                    <th class="@((AttendanceRules.Shift(d, _grid.Ctx) == null ? "off" : "") + (d == today ? " now" : ""))"><b>@d.Day</b>@Fmt.Wd[(int)d.DayOfWeek]</th>
+                }
+                <th>Công làm</th><th>Hưởng lương</th><th title="Giờ làm + giờ nghỉ hưởng lương">Giờ công</th><th>Tăng ca</th><th>Muộn</th><th>Phép</th><th>Vắng</th>
+                @if (_grid.AnyNegativeType) { <th>Giờ âm</th> }
+            </tr></thead>
+            <tbody>
+                @foreach (var row in _grid.Rows)
+                {
+                    var s = row.Summary;
+                    <tr><th class="nm">@row.Emp.Name @if (row.EmpState != "active") {<span class="esb @row.EmpState">@(row.EmpState == "left" ? "Nghỉ việc" : "Tạm nghỉ")</span>}</th>
+                        @foreach (var cell in row.Cells)
+                        {
+                            var c = cell.Result;
+                            var cls = $"d {(c != null ? "c-" + c.Cls : cell.Missing ? "c-miss" : "")}{(cell.AdjClass != "" ? " adj " + cell.AdjClass : "")}{(cell.StaffEdit ? " rse" : "")} {(cell.HasShift ? "" : "off")}{(cell.Day == today ? " now" : "")}";
+                            <td class="@cls" tabindex="0" title="@cell.Tip" @onclick="() => OpenEdit(row, cell)" @onkeydown="e => Key(e, row, cell)">
+                                @if (c != null) { @CellText.Html(c, cell.Rec == null ? null : AttendanceService.ToInput(cell.Rec), _grid.Ctx) }
+                                else if (cell.Missing) { <text>·</text> }
+                                else if (cell.OffWhy != "" && cell.HasShift) { <span class="offd">–</span> }
+                            </td>
+                        }
+                        <td class="n">@Fmt.Num(s.Cong)</td><td class="n k">@Fmt.Num(s.Paid)</td><td class="n">@Fmt.Num(s.Hrs)</td>
+                        <td class="n">@Fmt.Num(s.OtAll)@if (s.OtWait > 0) {<small style="color:var(--amber)"> +@Fmt.Num(s.OtWait)</small>}</td>
+                        <td class="n">@s.Late</td><td class="n">@Fmt.Num(s.P)</td><td class="n">@Fmt.Num(s.V)</td>
+                        @if (_grid.AnyNegativeType) { <td class="n" style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td> }
+                    </tr>
+                }
+            </tbody>
+        </table></div>
+
+        <details class="adjlog" open="@(_adj.Count > 0)">
+            <summary>Nhật ký chỉnh sửa giờ công tháng (@_adj.Count)</summary>
+            <div style="margin-top:8px"><label style="font-size:14px;color:var(--mute)">Nhân viên
+                <select @bind="_logEmp" @bind:after="() => Guard(LoadLog)"><option value="">Tất cả</option>
+                    @foreach (var r in _grid.Rows) { <option value="@r.Emp.Id">@r.Emp.Name</option> }
+                </select></label></div>
+            <table>
+                <thead><tr><th>Lúc</th><th>Nhân viên</th><th>Ngày</th><th>Người sửa</th><th>Cũ → mới</th><th>Lý do</th></tr></thead>
+                <tbody>
+                    @foreach (var a in _adj)
+                    {
+                        <tr><td>@a.At.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</td><td>@(Access.Emp(a.EmployeeId)?.Name)</td><td>@Fmt.Dm(a.WorkDate)</td>
+                            <td>@(Access.Emp(a.ByEmp)?.Name ?? "Admin")@(a.Kind == "proxy" ? " (chấm hộ)" : "")</td><td class="t">@a.FromText → @a.ToText</td><td>@a.Reason</td></tr>
+                    }
+                </tbody>
+            </table>
+        </details>
+    }
+</div></section>
+
+<dialog id="eddlg"><form class="lf" @onsubmit="SaveEdit" @onsubmit:preventDefault>
+    <h3>Sửa giờ ngày @Fmt.Dmy(_ed.Day)</h3>
+    <span class="sub" style="margin:0">@_ed.Name · mỗi lần sửa được lưu lại người sửa, giờ cũ → mới và lý do.</span>
+    <div class="row"><label>Giờ vào<input type="time" @bind="_ed.In" /></label><label>Giờ ra<input type="time" @bind="_ed.Out" /></label></div>
+    <label>Lý do sửa<textarea @bind="_ed.Reason" rows="2" maxlength="200" required placeholder="Ví dụ: quên chấm ra, máy hỏng"></textarea></label>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("eddlg")'>Đóng</button><button>Lưu</button></div>
+</form></dialog>
+
+@code {
+    private DateTime _month;
+    private MonthGrid? _grid;
+    private List<AttendanceAdjustment> _adj = [];
+    private string _logEmp = "";
+    private EditForm _ed = new();
+
+    private sealed class EditForm
+    {
+        public string Emp { get; set; } = "";
+        public string Name { get; set; } = "";
+        public DateTime Day { get; set; }
+        public TimeOnly? In { get; set; }
+        public TimeOnly? Out { get; set; }
+        public string Reason { get; set; } = "";
+    }
+
+    protected override async Task ReloadAsync()
+    {
+        if (_month == default) { var t = Access.Clock.Today; _month = new DateTime(t.Year, t.Month, 1); }
+        _grid = await Att.GetMonthAsync(Fmt.Ym(_month));
+        await LoadLog();
+    }
+
+    private async Task LoadLog() =>
+        _adj = (await Att.GetAdjustmentsAsync(Fmt.Ym(_month), _logEmp == "" ? null : _logEmp)).ToList();
+
+    private Task Move(int k) => Guard(() => { _month = _month.AddMonths(k); return ReloadAsync(); });
+
+    private async Task Key(KeyboardEventArgs e, GridRow row, DayCell cell)
+    {
+        if (e.Key is "Enter" or " ") await OpenEdit(row, cell);
+    }
+
+    private async Task OpenEdit(GridRow row, DayCell cell)
+    {
+        var me = Access.MeEmp();
+        if (row.Emp.Id != me && !Access.IsAdmin() && !Access.Manages(row.Emp.Id)) return;
+        if (cell.Day > Access.Clock.Today) { Toaster?.Show("Không sửa giờ cho ngày tương lai"); return; }
+        Error = null;
+        _ed = new EditForm
+        {
+            Emp = row.Emp.Id, Name = row.Emp.Name, Day = cell.Day,
+            In = cell.Rec?.CheckIn is { } i ? TimeOnly.FromTimeSpan(i) : null,
+            Out = cell.Rec?.CheckOut is { } o ? TimeOnly.FromTimeSpan(o) : null,
+        };
+        await ShowDialog("eddlg");
+    }
+
+    private async Task SaveEdit()
+    {
+        if (await Run(() => Att.EditAsync(_ed.Emp, _ed.Day, _ed.In?.ToTimeSpan(), _ed.Out?.ToTimeSpan(), _ed.Reason), "Đã lưu giờ công"))
+            await CloseDialog("eddlg");
+    }
+}

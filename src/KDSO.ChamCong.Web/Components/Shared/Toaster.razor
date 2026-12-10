@@ -1,0 +1,24 @@
+<CascadingValue Value="this" IsFixed="true">
+    @ChildContent
+</CascadingValue>
+<div class="toast @(_text != null ? "on" : "")" role="status" aria-live="polite">
+    <span>@_text</span><button type="button" @onclick="Hide">Đóng</button>
+</div>
+
+@code {
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    private string? _text;
+    private CancellationTokenSource? _cts;
+
+    public void Show(string text)
+    {
+        _text = text;
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var token = _cts.Token;
+        _ = InvokeAsync(StateHasChanged);
+        _ = Task.Delay(4500, token).ContinueWith(t => { if (!t.IsCanceled) { _text = null; InvokeAsync(StateHasChanged); } }, TaskScheduler.Default);
+    }
+
+    private void Hide() { _text = null; _cts?.Cancel(); }
+}

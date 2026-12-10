@@ -1,0 +1,182 @@
+@page "/"
+@attribute [Authorize]
+@inherits PageBase
+@inject AttendanceService Att
+
+<PageTitle>Chấm công</PageTitle>
+
+<SectionContent SectionName="top-extra">
+    <div class="clock">
+        <div><div class="t" id="clk">--:--<span>:--</span></div><div id="today">@Fmt.LongDate(Access.Clock.Today) · Ca @_shiftText</div></div>
+        <div class="kpi">
+            <div><strong>@_kIn</strong><small>Đang làm / đã vào</small></div>
+            <div class="r"><strong>@_kLate</strong><small>Đi muộn</small></div>
+            <div><strong>@_kNot</strong><small>Chưa vào</small></div>
+            <div class="a"><strong>@_kP</strong><small>Nghỉ</small></div>
+        </div>
+    </div>
+    <div class="rackhead">
+        <span class="sample">@(_me == null ? "Tài khoản Owner không gắn với nhân viên, không tự chấm công." : "")</span>
+        <span class="cibtns">
+            @if (_me != null)
+            {
+                @if (_mine.Rec?.CheckIn == null) { <button type="button" @onclick="Punch">Check in</button> }
+                else if (_mine.Rec?.CheckOut == null) { <button type="button" class="ghost dk" @onclick="Punch">Check out</button> }
+            }
+        </span>
+        @if (_canProxy) { <button type="button" style="background:#714b67" @onclick="OpenProxy">Chấm công hộ</button> }
+    </div>
+</SectionContent>
+
+<section class="band rack"><div class="wrap">
+    <div class="cards">
+        @if (_me != null)
+        {
+            var r = _mine.Rec; var c = _mine.Calc;
+            <article class="card s-@CardState(r, c)">
+                <span class="tag">@CardTag(r, c)</span>
+                <div class="who"><b>@_mine.Emp.Name</b><span>@_mine.Emp.Id · @(_mine.Emp.JobTitle ?? _mine.Emp.Dept ?? "—")</span></div>
+                <div class="stamps">
+                    <div><small>Vào</small><span class="t @(r?.CheckIn != null ? (c?.Late > 0 ? "red" : "") : "no")">@(r?.CheckIn != null ? Fmt.Hm(r.CheckIn) : "--:--")</span></div>
+                    <div><small>Ra</small><span class="t @(r?.CheckOut != null ? "" : "no")">@(r?.CheckOut != null ? Fmt.Hm(r.CheckOut) : "--:--")</span></div>
+                </div>
+                @if (c?.Mk > 0)
+                {
+                    <div class="al">Vào muộn @c.LateRaw phút, @(c.Late > 0 ? $"đã làm bù {c.Mk} phút, còn thiếu {c.Late} phút" : "đã làm bù đủ sau giờ ra ca")</div>
+                }
+                @if (r?.Ot != null)
+                {
+                    <div class="al">Lệnh OT @Fmt.Hm(r.Ot.FromTime)–@Fmt.Hm(r.Ot.ToTime) · @OtService.StatusNames[r.Ot.Status]</div>
+                }
+                else if (r?.CheckOut != null && string.IsNullOrEmpty(r.Status) && c != null && c.Extra >= _otMin && AttendanceRules.Shift(Access.Clock.Today, _ctx!) != null)
+                {
+                    <div class="al">Ra muộn @Fmt.Num(c.Extra / 60m) giờ, chưa tính OT · <a href="/tang-ca">Gửi lệnh OT</a></div>
+                }
+                <button type="button" @onclick="Punch" disabled="@(r?.CheckOut != null)">@(r?.CheckIn == null ? "Vào ca" : r.CheckOut == null ? "Ra ca" : "Đã ra ca")</button>
+            </article>
+        }
+    </div>
+    @if (_team.Count > 1)
+    {
+        <h3 class="s" style="margin-top:28px">Hôm nay của nhóm</h3>
+        <div class="scroll"><table class="pay">
+            <thead><tr><th>Nhân viên</th><th>Vào</th><th>Ra</th><th>Trạng thái</th></tr></thead>
+            <tbody>
+                @foreach (var x in _team)
+                {
+                    <tr><td>@x.Emp.Name <small style="color:var(--mute)">@x.Emp.Id</small></td>
+                        <td class="t">@Fmt.Hm(x.Rec?.CheckIn)</td><td class="t">@Fmt.Hm(x.Rec?.CheckOut)</td>
+                        <td>@CardTag(x.Rec, x.Calc)</td></tr>
+                }
+            </tbody>
+        </table></div>
+    }
+</div></section>
+
+<dialog id="pxdlg"><form class="lf" @onsubmit="SaveProxy" @onsubmit:preventDefault><h3>Chấm công hộ</h3>
+    <span class="sub" style="margin:0">Ghi giờ vào, giờ ra thay cho nhân viên. Mỗi lần chấm hộ được lưu lại lý do, người chấm và báo cho nhân viên.</span>
+    <label>Nhân viên<select @bind="_px.Emp" required>
+        @foreach (var e in _proxyEmps) { <option value="@e.Id">@e.Name · @e.Id</option> }
+    </select></label>
+    <div class="row"><label>Ngày<input type="date" @bind="_px.Day" max="@Access.Clock.Today.ToString("yyyy-MM-dd")" required /></label>
+        <label>Chấm<select @bind="_px.Act"><option value="in">Vào ca</option><option value="out">Ra ca</option><option value="both">Cả vào và ra</option></select></label></div>
+    <div class="row">
+        <label hidden="@(_px.Act == "out")">Giờ vào<input type="time" @bind="_px.In" /></label>
+        <label hidden="@(_px.Act == "in")">Giờ ra<input type="time" @bind="_px.Out" /></label>
+    </div>
+    <div><div style="font-size:14px;color:var(--mute);margin-bottom:6px">Lý do</div>
+        <div class="ltypes">
+            @foreach (var x in AttendanceService.ProxyReasons)
+            {
+                <label><input type="radio" name="pxr" checked="@(_px.Reason == x)" @onchange="() => _px.Reason = x" />@x</label>
+            }
+        </div></div>
+    <label hidden="@(_px.Reason != "Khác")">Nội dung<textarea @bind="_px.Why" rows="2" maxlength="200" placeholder="Ghi rõ lý do chấm công hộ"></textarea></label>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("pxdlg")'>Huỷ</button><button>Lưu chấm công hộ</button></div>
+</form></dialog>
+
+@code {
+    private string? _me;
+    private (Employee Emp, Attendance? Rec, DayResult? Calc) _mine;
+    private List<(Employee Emp, Attendance? Rec, DayResult? Calc)> _team = [];
+    private int _kIn, _kLate, _kNot, _kP, _otMin = 30;
+    private string _shiftText = "";
+    private RuleContext? _ctx;
+    private bool _canProxy;
+    private List<Employee> _proxyEmps = [];
+    private ProxyForm _px = new();
+
+    private sealed class ProxyForm
+    {
+        public string Emp { get; set; } = "";
+        public DateTime Day { get; set; }
+        public string Act { get; set; } = "both";
+        public TimeOnly In { get; set; } = new(8, 0);
+        public TimeOnly Out { get; set; } = new(17, 30);
+        public string Reason { get; set; } = AttendanceService.ProxyReasons[0];
+        public string? Why { get; set; }
+    }
+
+    protected override async Task ReloadAsync()
+    {
+        _ctx = await Att.RuleContextAsync();
+        _otMin = _ctx.Settings.OtMin;
+        _shiftText = $"{Fmt.Hm(_ctx.Settings.WorkStart)}–{Fmt.Hm(_ctx.Settings.WorkEnd)}";
+        _me = Access.MeEmp();
+        var all = await Att.GetTodayAsync();
+        _team = all.ToList();
+        if (_me != null) _mine = all.FirstOrDefault(x => x.Emp.Id == _me);
+        if (_me != null && _mine.Emp == null) _mine = (Access.Emp(_me)!, null, null);
+        var hasShift = AttendanceRules.Shift(_ctx.Today, _ctx) != null;
+        _kIn = all.Count(x => x.Rec?.CheckIn != null);
+        _kLate = all.Count(x => x.Calc?.Late > 0 || x.Calc?.LateRaw > 0);
+        _kP = all.Count(x => !string.IsNullOrEmpty(x.Rec?.Status) && x.Rec!.CheckIn == null);
+        _kNot = hasShift ? all.Count(x => x.Rec == null || (x.Rec.CheckIn == null && string.IsNullOrEmpty(x.Rec.Status))) : 0;
+        _canProxy = Access.IsAdmin() || Access.ManagesAnyone();
+        _proxyEmps = Access.VisibleEmployees().Where(e => e.Id != _me && !Access.IsLeft(e.Id) && (Access.IsAdmin() || Access.Manages(e.Id))).ToList();
+    }
+
+    private static string CardState(Attendance? r, DayResult? c) =>
+        r == null ? "none" : !string.IsNullOrEmpty(r.Status) && r.CheckIn == null ? (r.Status == "V" ? "late" : "p")
+        : r.CheckIn != null && r.CheckOut == null ? (c?.Late > 0 ? "late" : "in") : r.CheckOut != null ? "done" : "none";
+
+    private string CardTag(Attendance? r, DayResult? c)
+    {
+        var hasShift = _ctx != null && AttendanceRules.Shift(_ctx.Today, _ctx) != null;
+        if (r == null) return hasShift ? "Chưa vào" : "Ngày nghỉ";
+        if (!string.IsNullOrEmpty(r.Status) && r.CheckIn == null)
+            return (_ctx?.LeaveTypeOf(r.Status)?.Name ?? (r.Status == "V" ? "Vắng" : r.Status)) + (r.LeavePart is "am" or "pm" or "half" ? " ½ ngày" : "");
+        if (r.CheckIn != null && r.CheckOut == null) return c?.Late > 0 ? $"Muộn {c.Late} phút" : "Đang làm";
+        if (r.CheckOut != null) return c?.Late > 0 ? $"Muộn {c.Late} phút" : c?.Mk > 0 ? "Đã bù giờ muộn" : "Đã ra ca";
+        return hasShift ? "Chưa vào" : "Ngày nghỉ";
+    }
+
+    private async Task Punch()
+    {
+        string? msg = null;
+        await Run(async () => msg = await Att.PunchAsync());
+        if (msg != null) Toaster?.Show(msg);
+    }
+
+    private async Task OpenProxy()
+    {
+        Error = null;
+        _px = new ProxyForm { Day = Access.Clock.Today, Emp = _proxyEmps.FirstOrDefault()?.Id ?? "" };
+        var now = Access.Clock.TimeOfDay;
+        _px.In = TimeOnly.FromTimeSpan(_ctx!.Settings.WorkStart);
+        _px.Out = TimeOnly.FromTimeSpan(now > _ctx.Settings.WorkStart ? now : _ctx.Settings.WorkEnd);
+        await ShowDialog("pxdlg");
+    }
+
+    private async Task SaveProxy()
+    {
+        Attendance? rec = null;
+        await Guard(async () => rec = await Att.GetDayAsync(_px.Emp, _px.Day));
+        TimeSpan? i = _px.Act == "out" ? rec?.CheckIn : _px.In.ToTimeSpan();
+        TimeSpan? o = _px.Act == "in" ? rec?.CheckOut : _px.Out.ToTimeSpan();
+        var why = _px.Reason == "Khác" ? _px.Why : _px.Reason + (string.IsNullOrWhiteSpace(_px.Why) ? "" : " · " + _px.Why);
+        if (await Run(() => Att.ProxyAsync(_px.Emp, _px.Day, i, o, why ?? ""), "Đã lưu chấm công hộ"))
+            await CloseDialog("pxdlg");
+    }
+}

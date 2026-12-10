@@ -1,0 +1,156 @@
+@page "/nhan-vien"
+@attribute [Authorize]
+@inherits PageBase
+@inject EmployeeService Emps
+@inject AccountService Accounts
+
+<PageTitle>Nhân viên · Chấm công</PageTitle>
+
+<section class="band"><div class="wrap">
+@if (!Access.IsAdmin())
+{
+    <p class="sub">Chỉ Admin mới thực hiện được thao tác này</p>
+}
+else
+{
+    <h2>Nhân viên & phân quyền</h2>
+    <p class="sub">Danh sách nhân viên hiện tại. Bấm <b>Sửa</b> ở cuối dòng để chỉnh thông tin; mỗi lần sửa đều lưu lại ai sửa, lúc nào, sửa gì. Mỗi người đăng nhập bằng email khai ở đây, sau khi kích hoạt bằng mã do Admin cấp.</p>
+    <div class="etool"><button type="button" @onclick="OpenNew">+ Thêm nhân viên mới</button>
+        <input type="search" @bind="_q" @bind:event="oninput" placeholder="Tìm theo tên, mã, SĐT, chức danh…" aria-label="Tìm nhân viên" /><span>@Shown().Count nhân viên</span></div>
+    <div class="scroll etw"><table class="etbl">
+        <thead><tr><th>Mã</th><th>Họ tên</th><th>Email</th><th>Chức danh</th><th>Quản lý trực tiếp</th><th>Quyền</th><th>Trạng thái</th><th>Tài khoản</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var e in Shown())
+            {
+                var st = Access.IsLeft(e.Id) ? "Nghỉ việc" : Access.PauseOn(e.Id, Access.Clock.Today) != null ? "Tạm nghỉ" : "Đang làm";
+                <tr><td>@e.Id</td><td><b>@e.Name</b></td><td>@e.Email</td><td>@e.JobTitle</td><td>@(Access.Emp(e.ManagerId)?.Name)</td>
+                    <td>@string.Join(", ", new[] { e.IsAdmin ? "Admin" : null, e.IsGm ? "Quản lý chung" : null, e.IsPm ? "PM" : null }.Where(x => x != null))</td>
+                    <td><span class="esb @(st == "Nghỉ việc" ? "left" : st == "Tạm nghỉ" ? "pause" : "")">@st</span></td>
+                    <td>@_acc.GetValueOrDefault(e.Id)</td>
+                    <td><button type="button" class="ghost" style="min-height:34px" @onclick="() => OpenEdit(e)">Sửa</button></td></tr>
+            }
+        </tbody>
+    </table></div>
+}
+</div></section>
+
+<dialog id="edlg" class="wide"><form class="lf ef" @onsubmit="Save" @onsubmit:preventDefault novalidate>
+    <h3>@(_f.IsNew ? "Thêm nhân viên mới" : "Sửa nhân viên " + _f.Id)</h3>
+    <div class="row"><label>Mã nhân viên<input @bind="_f.Id" disabled="@(!_f.IsNew)" required /></label><label>Họ tên<input @bind="_f.Name" required /></label></div>
+    <div class="row"><label>Email<input type="email" @bind="_f.Email" /></label><label>Điện thoại<input @bind="_f.Phone" /></label></div>
+    <div class="row"><label>Ngày sinh<input type="date" @bind="_f.Dob" /></label><label>Phòng ban<input @bind="_f.Dept" /></label></div>
+    <div class="row"><label>Chức danh<select @bind="_f.JobTitle"><option value="">—</option>@foreach (var t in _titles) {<option value="@t">@t</option>}</select></label>
+        <label>Quản lý trực tiếp<select @bind="_f.ManagerId"><option value="">— Không có —</option>@foreach (var m in _list.Where(x => x.Id != _f.Id && !Access.IsLeft(x.Id))) {<option value="@m.Id">@m.Name · @m.Id</option>}</select></label></div>
+    <div class="row"><label>Ngày vào công ty<input type="date" @bind="_f.JoinDate" /></label><label>Loại hợp đồng<input @bind="_f.ContractType" placeholder="Thử việc, 1 năm, không thời hạn…" /></label></div>
+    <div class="row"><label>Ngày ký<input type="date" @bind="_f.ContractSigned" /></label><label>Ngày hết hạn<input type="date" @bind="_f.ContractEnd" /></label></div>
+    <div class="ltypes">
+        <label><input type="checkbox" @bind="_f.IsAdmin" /> Admin</label>
+        <label><input type="checkbox" @bind="_f.IsGm" /> Quản lý chung</label>
+        <label><input type="checkbox" @bind="_f.IsPm" /> PM</label>
+    </div>
+    @if (!_f.IsNew)
+    {
+        <div class="bal">
+            <b>Tài khoản:</b> @_acc.GetValueOrDefault(_f.Id)
+            <div class="btns" style="justify-content:flex-start;margin-top:8px">
+                <button type="button" class="ghost" @onclick="IssueCode">Cấp mã kích hoạt</button>
+                <button type="button" class="ghost" @onclick="Reset">Đặt lại mật khẩu</button>
+                @if (Access.IsLeft(_f.Id)) { <button type="button" class="ghost" @onclick="Return">Đi làm lại</button> }
+                else { <button type="button" class="ghost" @onclick="() => _showExit = !_showExit">Nghỉ việc…</button> }
+            </div>
+            @if (_code != null)
+            {
+                <div class="okmsg" style="margin-top:8px">Mã kích hoạt cho @_f.Email (hiệu lực 7 ngày, chỉ hiện một lần):<div class="code6">@_code</div>Gửi mã này cho nhân viên. Nhân viên vào trang <b>/kich-hoat</b>, nhập email, mã và tự đặt mật khẩu.</div>
+            }
+            @if (_showExit)
+            {
+                <div class="row" style="margin-top:8px"><label>Ngày làm cuối<input type="date" @bind="_exitDay" /></label>
+                    <label>Hình thức<select @bind="_exitKind">@foreach (var k in EmployeeService.ExitKinds) {<option value="@k.Key">@k.Value</option>}</select></label></div>
+                <label>Lý do<input @bind="_exitWhy" /></label>
+                <div class="btns"><button type="button" @onclick="Exit">Xác nhận nghỉ việc</button></div>
+            }
+        </div>
+        @if (_hist.Count > 0)
+        {
+            <details><summary>Lịch sử sửa hồ sơ (@_hist.Count)</summary>
+                @foreach (var h in _hist)
+                {
+                    <div class="sub" style="margin:6px 0;font-size:13px">@h.At.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm") · @(Access.Emp(h.ByEmp)?.Name ?? "Admin") · @h.Action: @HistText(h.Changes)</div>
+                }
+            </details>
+        }
+    }
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("edlg")'>Đóng</button><button>Lưu</button></div>
+</form></dialog>
+
+@code {
+    private IReadOnlyList<Employee> _list = [];
+    private IReadOnlyDictionary<string, string> _acc = new Dictionary<string, string>();
+    private IReadOnlyList<EmployeeHistory> _hist = [];
+    private List<string> _titles = [];
+    private EmployeeForm _f = new();
+    private string _q = "";
+    private string? _code;
+    private bool _showExit;
+    private DateTime _exitDay;
+    private string _exitKind = "TN";
+    private string? _exitWhy;
+
+    protected override string[] WatchTables => ["employees"];
+
+    protected override async Task ReloadAsync()
+    {
+        if (!Access.IsAdmin()) return;
+        _list = await Emps.ListAsync();
+        _acc = await Accounts.AccountStatesAsync();
+        _titles = Access.Employees.Values.Select(e => e.JobTitle).Where(t => !string.IsNullOrEmpty(t)).Select(t => t!)
+            .Concat(KDSO.ChamCong.Data.Seed.DefaultSeed.DefaultJobTitles).Distinct().ToList();
+    }
+
+    private List<Employee> Shown() => _list.Where(e => _q == "" ||
+        $"{e.Id} {e.Name} {e.Phone} {e.JobTitle} {e.Email}".Contains(_q, StringComparison.OrdinalIgnoreCase)).ToList();
+
+    private static string HistText(string json)
+    {
+        try
+        {
+            var a = System.Text.Json.JsonSerializer.Deserialize<string[][]>(json) ?? [];
+            return string.Join("; ", a.Select(x => $"{x[0]}: {x[1]} → {x[2]}"));
+        }
+        catch { return json; }
+    }
+
+    private Task OpenNew() => Guard(OpenNewCore);
+    private Task OpenEdit(Employee e) => Guard(() => OpenEditCore(e));
+
+    private async Task OpenNewCore()
+    {
+        Error = null; _code = null; _showExit = false; _hist = [];
+        _f = new EmployeeForm { IsNew = true, Id = await Emps.NextIdAsync(), JoinDate = Access.Clock.Today };
+        await ShowDialog("edlg");
+    }
+
+    private async Task OpenEditCore(Employee e)
+    {
+        Error = null; _code = null; _showExit = false;
+        _f = EmployeeForm.From(e);
+        _hist = await Emps.HistoryAsync(e.Id);
+        _exitDay = Access.Clock.Today;
+        await ShowDialog("edlg");
+    }
+
+    private async Task Save()
+    {
+        if (await Run(() => Emps.SaveAsync(_f), "Đã lưu nhân viên"))
+        {
+            if (_f.IsNew) { _f.IsNew = false; _hist = await Emps.HistoryAsync(_f.Id); }
+            else await CloseDialog("edlg");
+        }
+    }
+
+    private Task IssueCode() => Run(async () => _code = await Accounts.IssueActivationCodeAsync(_f.Id));
+    private Task Reset() => Run(async () => _code = await Accounts.ResetAsync(_f.Id), "Đã đặt lại mật khẩu, tài khoản chờ kích hoạt lại");
+    private Task Exit() => Run(async () => { await Emps.ExitAsync(_f.Id, _exitDay, _exitKind, _exitWhy); _showExit = false; }, "Đã ghi nghỉ việc");
+    private Task Return() => Run(() => Emps.CancelExitAsync(_f.Id), "Đã chuyển về Đang làm");
+}

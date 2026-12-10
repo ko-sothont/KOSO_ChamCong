@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "chamcong-web",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "--project", "src/KDSO.ChamCong.Web", "--launch-profile", "http"],
+      "port": 5174
+    }
+  ]
+}

@@ -1,0 +1,33 @@
+@page "/dang-nhap"
+@layout AccountLayout
+@attribute [ExcludeFromInteractiveRouting]
+@attribute [AllowAnonymous]
+
+<PageTitle>Đăng nhập · Chấm công</PageTitle>
+
+<form class="lcard lf acccard" method="post" action="/account/login">
+    <AntiforgeryToken />
+    <h2>Đăng nhập</h2>
+    <p class="sub">Dùng email công ty đã khai báo với Admin.</p>
+    @if (Message != null) { <div class="err" role="alert">@Message</div> }
+    <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+    <label>Email<input type="email" name="email" value="@Email" required autocomplete="username" autofocus /></label>
+    <label>Mật khẩu<input type="password" name="password" required autocomplete="current-password" /></label>
+    <button>Đăng nhập</button>
+    <p class="sub accnote">Lần đầu sử dụng hoặc vừa được đặt lại mật khẩu? <a href="/kich-hoat@(Email != null ? "?email=" + Uri.EscapeDataString(Email) : "")">Kích hoạt tài khoản</a> bằng mã do Admin cung cấp.</p>
+</form>
+
+@code {
+    [SupplyParameterFromQuery] public string? Email { get; set; }
+    [SupplyParameterFromQuery] public string? ReturnUrl { get; set; }
+    [SupplyParameterFromQuery(Name = "err")] public string? Err { get; set; }
+
+    private string? Message => Err switch
+    {
+        "left" => "Tài khoản đã nghỉ việc, không thể đăng nhập.",
+        "inactive" => "Tài khoản chưa kích hoạt. Hãy nhập mã kích hoạt do Admin cung cấp.",
+        "wrong" => "Email hoặc mật khẩu không đúng.",
+        "locked" => "Đăng nhập sai quá nhiều lần. Thử lại sau 5 phút.",
+        _ => null,
+    };
+}

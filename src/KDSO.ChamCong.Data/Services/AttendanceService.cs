@@ -1,0 +1,299 @@
+using KDSO.ChamCong.Core.Entities;
+using KDSO.ChamCong.Core.Rules;
+using Microsoft.EntityFrameworkCore;
+
+namespace KDSO.ChamCong.Data.Services;
+
+public sealed class DayCell
+{
+    public DateTime Day { get; init; }
+    public DayResult? Result { get; init; }
+    public Attendance? Rec { get; init; }
+    public string OffWhy { get; init; } = "";
+    public bool Missing { get; init; }
+    /// <summary>"" | "adjS" (self edit, orange) | "adjA" (manager/admin, purple).</summary>
+    public string AdjClass { get; init; } = "";
+    public bool StaffEdit { get; init; }
+    public string Tip { get; init; } = "";
+    public bool HasShift { get; init; }
+}
+
+public sealed class GridRow
+{
+    public Employee Emp { get; init; } = null!;
+    public string EmpState { get; init; } = "active";
+    public IReadOnlyList<DayCell> Cells { get; init; } = [];
+    public MonthSummary Summary { get; init; } = null!;
+}
+
+public sealed class MonthGrid
+{
+    public string Ym { get; init; } = "";
+    public IReadOnlyList<DateTime> Days { get; init; } = [];
+    public decimal StdDays { get; init; }
+    public IReadOnlyList<GridRow> Rows { get; init; } = [];
+    public bool AnyNegativeType { get; init; }
+    public RuleContext Ctx { get; init; } = null!;
+}
+
+/// <summary>Check in/out, proxy, edits with history, month grid.</summary>
+public sealed class AttendanceService(AppDbContext db, AccessService access, ChangeNotifier notifier)
+{
+    public static readonly string[] ProxyReasons = ["Quên chấm công", "Máy tính hỏng / mất mạng", "Đi công trình, gặp khách", "Làm tại nhà", "Khác"];
+
+    public async Task<RuleContext> RuleContextAsync()
+    {
+        var s = await db.CompanySettings.AsNoTracking().FirstAsync();
+        var lt = await db.LeaveTypes.AsNoTracking().ToListAsync();
+        return new RuleContext(s, lt, access.Clock.Today);
+    }
+
+    public static DayInput ToInput(Attendance a, int adjCount = 0) => new()
+    {
+        Status = a.Status,
+        LeaveFraction = a.LeavePart is "am" or "pm" or "half" ? 0.5m : 1,
+        HalfPart = a.LeavePart,
+        In = a.CheckIn,
+        Out = a.CheckOut,
+        OtFrom = a.Ot?.FromTime,
+        OtTo = a.Ot?.ToTime,
+        OtRequestDate = a.Ot?.RequestedAt.Date,
+        OtStatus = a.Ot?.Status,
+        OtDecidedBy = a.Ot?.DecidedBy ?? (a.Ot?.DecidedAt != null ? "owner" : null),
+        PayMode = a.Ot?.PayMode,
+        AdjCount = adjCount,
+    };
+
+    public async Task<Attendance?> GetDayAsync(string empId, DateTime day)
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        access.Demand(access.CanViewEmp(empId));
+        return await db.Attendance.AsNoTracking().Include(a => a.Ot).FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == day.Date);
+    }
+
+    /// <summary>Check in (no record or no check-in yet) or check out (checked in, not out). Self, today.</summary>
+    public async Task<string> PunchAsync()
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        var me = access.MeEmp() ?? throw new UnauthorizedAccessException("Bạn chưa được liên kết với nhân viên nào");
+        var today = access.Clock.Today;
+        var now = access.Clock.TimeOfDay;
+        var r = await db.Attendance.FirstOrDefaultAsync(a => a.EmployeeId == me && a.WorkDate == today);
+        string msg;
+        if (r == null || r.CheckIn == null)
+        {
+            if (r == null) { r = new Attendance { EmployeeId = me, WorkDate = today }; db.Attendance.Add(r); }
+            r.CheckIn = now;
+            msg = $"Vào ca lúc {Fmt.Hm(now)}";
+        }
+        else if (r.CheckOut == null)
+        {
+            if (now <= r.CheckIn) throw new InvalidOperationException("Giờ ra phải sau giờ vào");
+            r.CheckOut = now;
+            msg = $"Ra ca lúc {Fmt.Hm(now)}";
+        }
+        else throw new InvalidOperationException("Hôm nay bạn đã chấm vào và ra. Muốn đổi giờ hãy sửa ở Bảng công.");
+        r.UpdatedAt = DateTimeOffset.UtcNow;
+        r.UpdatedBy = me;
+        await db.SaveChangesAsync();
+        notifier.Publish(new ChangeEvent("attendance", me, today));
+        return msg;
+    }
+
+    private static void Validate(TimeSpan? @in, TimeSpan? @out)
+    {
+        if (@in == null && @out != null) throw new InvalidOperationException("Cần có giờ vào");
+        if (@in != null && @out != null && @out <= @in) throw new InvalidOperationException("Giờ ra phải sau giờ vào");
+    }
+
+    private static string Span(TimeSpan? i, TimeSpan? o) => i == null && o == null ? "—" : $"{Fmt.Hm(i)}–{Fmt.Hm(o)}";
+
+    /// <summary>Admin or a manager records check in/out for an employee. Reason required; notifies the employee.</summary>
+    public async Task ProxyAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason)
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        var me = access.MeEmp();
+        access.Demand(access.IsAdmin() || access.Manages(empId), "Chỉ Admin hoặc quản lý mới chấm công hộ được");
+        access.Demand(empId != me, "Không chấm công hộ cho chính mình");
+        if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do chấm công hộ");
+        if (day.Date > access.Clock.Today) throw new InvalidOperationException("Không chấm công cho ngày tương lai");
+        await SaveTimesAsync(empId, day.Date, @in, @out, reason.Trim(), "proxy");
+        var who = access.Emp(me)?.Name ?? "Admin";
+        FeedService.Notify(db, empId, me, "proxy", $"{who} đã chấm công hộ ngày {Fmt.Dmy(day)}: {Span(@in, @out)} · {reason.Trim()}");
+        await db.SaveChangesAsync();
+        notifier.Publish(new ChangeEvent("attendance", empId, day.Date));
+        notifier.Publish(new ChangeEvent("notifications", empId, null));
+    }
+
+    /// <summary>Edit in/out of a day. Self (when month not locked), manager or Admin. Reason required, history kept.</summary>
+    public async Task EditAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason)
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        var me = access.MeEmp();
+        var self = empId == me;
+        access.Demand(self || access.IsAdmin() || access.Manages(empId));
+        if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do sửa giờ");
+        if (day.Date > access.Clock.Today) throw new InvalidOperationException("Không sửa giờ cho ngày tương lai");
+        if (self && !access.IsAdmin() && await access.MonthLockedAsync(empId, day))
+            throw new InvalidOperationException("Tháng đã khoá, không sửa được. Liên hệ Admin để mở lại.");
+        await SaveTimesAsync(empId, day.Date, @in, @out, reason.Trim(), "edit");
+        if (!self)
+            FeedService.Notify(db, empId, me, "edit", $"{access.Emp(me)?.Name ?? "Admin"} đã sửa giờ ngày {Fmt.Dmy(day)}: {Span(@in, @out)} · {reason.Trim()}");
+        await db.SaveChangesAsync();
+        notifier.Publish(new ChangeEvent("attendance", empId, day.Date));
+    }
+
+    private async Task SaveTimesAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason, string kind)
+    {
+        Validate(@in, @out);
+        var r = await db.Attendance.FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == day);
+        var from = Span(r?.CheckIn, r?.CheckOut);
+        if (r == null) { r = new Attendance { EmployeeId = empId, WorkDate = day }; db.Attendance.Add(r); }
+        r.CheckIn = @in;
+        r.CheckOut = @out;
+        r.UpdatedAt = DateTimeOffset.UtcNow;
+        r.UpdatedBy = access.MeEmp();
+        db.AttendanceAdjustments.Add(new AttendanceAdjustment
+        {
+            Id = Guid.NewGuid(), EmployeeId = empId, WorkDate = day, Kind = kind,
+            FromText = from, ToText = Span(@in, @out), Reason = reason, ByEmp = access.MeEmp(), At = DateTimeOffset.UtcNow,
+        });
+    }
+
+    public string OffWhy(string empId, DateTime d)
+    {
+        var e = access.Emp(empId);
+        if (e == null) return "";
+        if (e.JoinDate != null && d < e.JoinDate) return "Chưa vào làm";
+        if (e.Exit != null && d > e.Exit.LastDay) return "Đã nghỉ việc";
+        var p = access.PauseOn(empId, d);
+        return p == null ? "" : PauseTypes.TryGetValue(p.Kind, out var n) ? n : "Tạm nghỉ";
+    }
+
+    public static readonly Dictionary<string, string> PauseTypes = new()
+    {
+        ["TS"] = "Nghỉ thai sản", ["KL"] = "Nghỉ không lương dài hạn", ["OM"] = "Nghỉ ốm dài ngày",
+        ["QS"] = "Nghĩa vụ quân sự", ["K"] = "Tạm nghỉ khác",
+    };
+
+    public string EmpState(Employee e) =>
+        access.IsLeft(e.Id) ? "left" : access.PauseOn(e.Id, access.Clock.Today) != null ? "pause" : "active";
+
+    /// <summary>Month grid for visible employees (reference renderGrid + summary). Optional single employee.</summary>
+    public async Task<MonthGrid> GetMonthAsync(string ym, string? empId = null)
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        if (empId != null) access.Demand(access.CanViewEmp(empId));
+        var ctx = await RuleContextAsync();
+        var y = int.Parse(ym[..4]);
+        var m = int.Parse(ym[5..7]);
+        var days = AttendanceRules.MonthDays(y, m);
+        var first = days[0];
+        var last = days[^1];
+        var monthStart = first.ToString("yyyy-MM-dd");
+        var emps = access.VisibleEmployees()
+            .Where(e => empId == null || e.Id == empId)
+            .Where(e => !(e.Exit != null && e.Exit.LastDay < first) && !(e.JoinDate != null && e.JoinDate > last))
+            .ToList();
+        var ids = emps.Select(e => e.Id).ToList();
+        var recs = await db.Attendance.AsNoTracking().Include(a => a.Ot)
+            .Where(a => ids.Contains(a.EmployeeId) && a.WorkDate >= first && a.WorkDate <= last).ToListAsync();
+        var adjs = await db.AttendanceAdjustments.AsNoTracking()
+            .Where(a => ids.Contains(a.EmployeeId) && a.WorkDate >= first && a.WorkDate <= last)
+            .OrderBy(a => a.At).ToListAsync();
+        var lt = ctx.LeaveTypes;
+        var rows = new List<GridRow>();
+        foreach (var e in emps)
+        {
+            var mine = recs.Where(r => r.EmployeeId == e.Id).ToDictionary(r => r.WorkDate);
+            var adjBy = adjs.Where(a => a.EmployeeId == e.Id).GroupBy(a => a.WorkDate).ToDictionary(g => g.Key, g => g.ToList());
+            var inputs = mine.ToDictionary(kv => kv.Key, kv => ToInput(kv.Value, adjBy.TryGetValue(kv.Key, out var l) ? l.Count : 0));
+            DayInput? RecOf(DateTime d) => inputs.TryGetValue(d, out var r) ? r : null;
+            var cells = new List<DayCell>();
+            foreach (var d in days)
+            {
+                var c = AttendanceRules.CalcW(RecOf, d, ctx);
+                var sh = AttendanceRules.Shift(d, ctx);
+                var ow = c == null ? OffWhy(e.Id, d) : "";
+                mine.TryGetValue(d, out var rec);
+                adjBy.TryGetValue(d, out var al);
+                var lastAdj = al?.LastOrDefault();
+                var tip = new List<string>();
+                if (rec != null)
+                {
+                    if (!string.IsNullOrEmpty(rec.Status))
+                        tip.Add((lt.TryGetValue(rec.Status!, out var t) ? t.Name : rec.Status == "L" ? "Lễ" : rec.Status == "V" ? "Vắng" : rec.Status!)
+                                + (rec.LeavePart is "am" or "pm" or "half" ? " (nửa ngày)" : ""));
+                    if (rec.CheckIn != null) tip.Add($"{Fmt.Hm(rec.CheckIn)}{(rec.CheckOut != null ? "–" + Fmt.Hm(rec.CheckOut) : "")}");
+                    if (c?.Neg > 0) tip.Add($"Giờ âm −{Fmt.Num(c.Neg)} giờ ({ctx.LeaveTypeOf(rec.Status)?.Name}{(rec.LeavePart == "am" ? ", buổi sáng" : rec.LeavePart == "pm" ? ", buổi chiều" : "")})");
+                    if (c?.Mk > 0) tip.Add($"Vào muộn {c.LateRaw} phút, đã làm bù {c.Mk} phút sau giờ ra");
+                    var wk = AttendanceRules.WeekText(c, ctx); if (wk != "") tip.Add(wk);
+                    var ov = AttendanceRules.OverText(c, ctx); if (ov != "") tip.Add(ov);
+                    if (c?.Ot > 0)
+                    {
+                        var oi = AttendanceRules.OtInfo(RecOf(d), ctx).Status;
+                        tip.Add($"Tăng ca {Fmt.Num(c.Ot / 60m)} giờ · {(oi == "ok" ? "đã duyệt" : oi == "no" ? "bị từ chối" : oi == "exp" ? "hết hạn duyệt" : "chờ duyệt")}");
+                    }
+                    if (!string.IsNullOrEmpty(rec.Note)) tip.Add(rec.Note!);
+                    foreach (var a in al ?? [])
+                        tip.Add($"✎ {a.At.ToOffset(TimeSpan.FromHours(7)):dd/MM HH:mm} {access.Emp(a.ByEmp)?.Name ?? "Admin"}{(a.Kind == "proxy" ? " chấm hộ" : " sửa")}: {a.FromText} → {a.ToText} · {a.Reason}");
+                }
+                cells.Add(new DayCell
+                {
+                    Day = d, Result = c, Rec = rec, OffWhy = ow, HasShift = sh != null,
+                    Missing = c == null && ow == "" && d < ctx.Today && sh != null,
+                    AdjClass = lastAdj == null ? "" : lastAdj.ByEmp == e.Id ? "adjS" : "adjA",
+                    StaffEdit = rec?.StaffEdit != null,
+                    Tip = ow != "" ? ow : string.Join("\n", tip),
+                });
+            }
+            rows.Add(new GridRow
+            {
+                Emp = e, EmpState = EmpState(e), Cells = cells,
+                Summary = AttendanceRules.Summary(RecOf, days, d => OffWhy(e.Id, d), ctx),
+            });
+        }
+        return new MonthGrid
+        {
+            Ym = ym, Days = days, Rows = rows, Ctx = ctx,
+            StdDays = days.Sum(d => AttendanceRules.Shift(d, ctx)?.Weight ?? 0),
+            AnyNegativeType = lt.Values.Any(t => t.Negative),
+        };
+    }
+
+    /// <summary>Today for every visible active employee (cards and KPI of tab Chấm công).</summary>
+    public async Task<IReadOnlyList<(Employee Emp, Attendance? Rec, DayResult? Calc)>> GetTodayAsync()
+    {
+        await access.LoadAsync();
+        var ctx = await RuleContextAsync();
+        var today = ctx.Today;
+        var emps = access.VisibleEmployees().Where(e => !access.IsLeft(e.Id) && !(e.JoinDate > today)).ToList();
+        var ids = emps.Select(e => e.Id).ToList();
+        var recs = await db.Attendance.AsNoTracking().Include(a => a.Ot)
+            .Where(a => ids.Contains(a.EmployeeId) && a.WorkDate == today).ToDictionaryAsync(a => a.EmployeeId);
+        return emps.Select(e =>
+        {
+            recs.TryGetValue(e.Id, out var r);
+            return (e, r, r == null ? null : AttendanceRules.Calc(ToInput(r), today, ctx));
+        }).ToList();
+    }
+
+    public async Task<IReadOnlyList<AttendanceAdjustment>> GetAdjustmentsAsync(string ym, string? empId = null)
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        var y = int.Parse(ym[..4]);
+        var m = int.Parse(ym[5..7]);
+        var first = new DateTime(y, m, 1);
+        var last = first.AddMonths(1).AddDays(-1);
+        var ids = access.VisibleEmployees().Select(e => e.Id).Where(id => empId == null || id == empId).ToList();
+        return await db.AttendanceAdjustments.AsNoTracking()
+            .Where(a => ids.Contains(a.EmployeeId) && a.WorkDate >= first && a.WorkDate <= last)
+            .OrderByDescending(a => a.At).ToListAsync();
+    }
+}

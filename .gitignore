@@ -480,3 +480,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# local secrets
+src/KDSO.ChamCong.Web/appsettings.Development.json

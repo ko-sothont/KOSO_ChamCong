@@ -1,0 +1,8 @@
+@inject NavigationManager Nav
+@code {
+    protected override void OnInitialized()
+    {
+        var back = Nav.ToBaseRelativePath(Nav.Uri);
+        Nav.NavigateTo("dang-nhap" + (back.Length > 0 ? "?returnUrl=" + Uri.EscapeDataString("/" + back) : ""), forceLoad: true);
+    }
+}

@@ -1,27 +1,109 @@
+using KDSO.ChamCong.Data;
+using KDSO.ChamCong.Data.Seed;
+using KDSO.ChamCong.Data.Services;
+using KDSO.ChamCong.Web;
 using KDSO.ChamCong.Web.Components;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// Add services to the container.
-builder.Services.AddRazorComponents()
-    .AddInteractiveServerComponents();
+builder.Services.AddRazorComponents().AddInteractiveServerComponents();
+builder.Services.AddCascadingAuthenticationState();
+
+builder.Services.AddDbContext<AppDbContext>(o =>
+    o.UseSqlServer(builder.Configuration.GetConnectionString("Default")), ServiceLifetime.Transient, ServiceLifetime.Singleton);
+
+builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+builder.Services.AddAuthorization();
+builder.Services.AddIdentityCore<AppUser>(o =>
+    {
+        o.User.RequireUniqueEmail = true;
+        o.Password.RequiredLength = 8;
+        o.Password.RequireNonAlphanumeric = false;
+        o.Password.RequireUppercase = false;
+        o.Password.RequireLowercase = false;
+        o.Password.RequireDigit = true;
+        o.Lockout.MaxFailedAccessAttempts = 10;
+    })
+    .AddEntityFrameworkStores<AppDbContext>()
+    .AddSignInManager()
+    .AddDefaultTokenProviders()
+    .AddErrorDescriber<VietnameseIdentityErrors>();
+
+builder.Services.ConfigureApplicationCookie(o =>
+{
+    o.LoginPath = "/dang-nhap";
+    o.LogoutPath = "/dang-xuat";
+    o.AccessDeniedPath = "/dang-nhap";
+    o.ExpireTimeSpan = TimeSpan.FromDays(14);
+    o.SlidingExpiration = true;
+    // Left employees are signed out on their next request.
+    o.Events = new CookieAuthenticationEvents
+    {
+        OnValidatePrincipal = async ctx =>
+        {
+            var email = ctx.Principal?.Identity?.Name;
+            if (email == null) return;
+            var acc = ctx.HttpContext.RequestServices.GetRequiredService<AccountService>();
+            if (await acc.CheckAsync(email) != LoginCheck.Ok)
+            {
+                ctx.RejectPrincipal();
+                await ctx.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+            }
+        },
+    };
+});
+
+builder.Services.AddSingleton(TimeProvider.System);
+builder.Services.AddSingleton<VnClock>();
+builder.Services.AddSingleton<ChangeNotifier>();
+builder.Services.AddScoped<IUserContext, WebUserContext>();
+builder.Services.AddScoped<AccessService>();
+builder.Services.AddScoped<AccountService>();
+builder.Services.AddScoped<FeedService>();
+builder.Services.AddScoped<AttendanceService>();
+builder.Services.AddScoped<LeaveService>();
+builder.Services.AddScoped<OtService>();
+builder.Services.AddScoped<EmployeeService>();
 
 var app = builder.Build();
 
-// Configure the HTTP request pipeline.
+using (var scope = app.Services.CreateScope())
+{
+    var sp = scope.ServiceProvider;
+    var db = sp.GetRequiredService<AppDbContext>();
+    await db.Database.MigrateAsync();
+    var ownerEmail = app.Configuration["Owner:Email"];
+    await DefaultSeed.EnsureAsync(db, ownerEmail);
+    if (app.Environment.IsDevelopment() && app.Configuration.GetValue<bool>("Demo:Enabled"))
+        await DemoSeed.EnsureAsync(db, sp.GetRequiredService<UserManager<AppUser>>(), app.Configuration["Demo:Password"]
+            ?? throw new InvalidOperationException("Demo:Password is not set"));
+    if (!string.IsNullOrWhiteSpace(ownerEmail))
+    {
+        var code = await sp.GetRequiredService<AccountService>().IssueOwnerCodeIfNeededAsync(ownerEmail);
+        if (code != null)
+            app.Logger.LogWarning("Mã kích hoạt cho Owner {Email}: {Code} (hiệu lực 7 ngày). Vào /kich-hoat để đặt mật khẩu.", ownerEmail, code);
+    }
+}
+
 if (!app.Environment.IsDevelopment())
 {
     app.UseExceptionHandler("/Error", createScopeForErrors: true);
-    // The default HSTS value is 30 days. You may want to change this for production scenarios, see https://aka.ms/aspnetcore-hsts.
     app.UseHsts();
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
-
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
 app.MapStaticAssets();
-app.MapRazorComponents<App>()
-    .AddInteractiveServerRenderMode();
+app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+app.MapAccountEndpoints();
 
 app.Run();
+
+public partial class Program;

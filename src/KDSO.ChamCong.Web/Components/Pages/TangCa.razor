@@ -1,0 +1,177 @@
+@page "/tang-ca"
+@attribute [Authorize]
+@inherits PageBase
+@inject OtService Ot
+@inject AttendanceService Att
+
+<PageTitle>Tăng ca · Chấm công</PageTitle>
+
+<section class="band"><div class="wrap">
+    <h2>Tăng ca & nghỉ</h2>
+    <p class="sub">Giờ ra ca muộn từ @_otMin phút, hoặc làm Chủ nhật, ngày lễ, được ghi là tăng ca. Chỉ giờ đã duyệt mới vào bảng tổng hợp.</p>
+    <div class="mhead">
+        <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>
+        <span class="sp"></span>
+        @if (Access.MeEmp() != null) { <button type="button" @onclick="OpenNew">+ Gửi lệnh duyệt OT</button> }
+    </div>
+    <div class="otgrid">
+        <div>
+            @{ var wait = _rows.Where(r => r.Status == "wait").ToList(); var mineCan = wait.Count(r => r.CanDecide); }
+            @if (wait.Count > 0)
+            {
+                <div class="otw-box"><b>@wait.Count lượt tăng ca chờ duyệt · @Fmt.Num(wait.Sum(x => x.Calc?.Ot ?? 0) / 60m) giờ@(mineCan > 0 ? $" · bạn duyệt được {mineCan} lượt" : "")</b></div>
+            }
+            <div class="lreq">
+                @if (_rows.Count == 0) { <p class="sub">Chưa có lệnh OT nào trong tháng.</p> }
+                @foreach (var r in _rows)
+                {
+                    var o = r.Req;
+                    <div class="lr @(r.Status == "exp" ? "no" : r.Status)">
+                        <div class="hd"><b>@(Access.Emp(o.EmployeeId)?.Name ?? o.EmployeeId)</b><span class="st @(r.Status == "exp" ? "no" : r.Status)">@OtService.StatusNames[r.Status]</span></div>
+                        <div><b>@Fmt.LongDate(o.WorkDate)</b> · lệnh @Fmt.Hm(o.FromTime)–@Fmt.Hm(o.ToTime) · @(o.ProjectId ?? "Nội bộ")</div>
+                        <div class="sub" style="margin:0;font-size:14px">
+                            Giờ chấm: @(r.Rec.CheckIn != null ? Fmt.Hm(r.Rec.CheckIn) + "–" + (r.Rec.CheckOut != null ? Fmt.Hm(r.Rec.CheckOut) : "chưa ra") : "chưa chấm")
+                            · OT tính được: <b>@Fmt.Num((r.Calc?.Ot ?? 0) / 60m) giờ</b>
+                            @if (!string.IsNullOrEmpty(o.Reason)) { <span> · @o.Reason</span> }
+                        </div>
+                        <div class="sub" style="margin:0;font-size:13px">Người duyệt: @(Access.Emp(o.ApproverId)?.Name ?? "Admin")@if (o.DecidedAt != null) {<span> · @(Access.Emp(o.DecidedBy)?.Name ?? "Admin") (@o.DecidedAs) lúc @o.DecidedAt.Value.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</span>}</div>
+                        @if (r.Status == "wait" && r.CanDecide)
+                        {
+                            <div class="btns"><button type="button" class="ghost" @onclick="() => AskReject(r)">Từ chối</button><button type="button" @onclick="() => Approve(r)">Duyệt</button></div>
+                        }
+                    </div>
+                }
+            </div>
+        </div>
+        <aside class="feed" aria-label="Group OT"><div class="fh"><b># Group OT</b><span>@_feed.Count</span></div>
+            <div class="fb">
+                @foreach (var x in _feed)
+                {
+                    <div class="msg"><span>@x.Text</span><time>@x.At.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</time></div>
+                }
+            </div>
+        </aside>
+    </div>
+
+    <h3 class="s">Tổng hợp công tháng</h3>
+    <div class="scroll"><table class="pay">
+        <thead><tr><th>Nhân viên</th><th>Công làm</th><th>Hưởng lương</th><th>Giờ công</th><th>OT đã duyệt</th><th>OT chờ duyệt</th><th>Giờ âm</th><th title="OT đã duyệt − giờ âm">OT được tính</th><th>Quy đổi OT</th></tr></thead>
+        <tbody>
+            @foreach (var row in _grid?.Rows ?? [])
+            {
+                var s = row.Summary;
+                <tr><td>@row.Emp.Name</td><td>@Fmt.Num(s.Cong)</td><td><b>@Fmt.Num(s.Paid)</b></td><td>@Fmt.Num(s.Hrs)</td><td>@Fmt.Num(s.OtAll)</td>
+                    <td style="color:var(--amber)">@(s.OtWait > 0 ? Fmt.Num(s.OtWait) : "")</td><td style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td>
+                    <td><b>@Fmt.Num(s.OtNet)</b></td><td>@Fmt.Num(s.Conv)</td></tr>
+            }
+        </tbody>
+    </table></div>
+</div></section>
+
+<dialog id="odlg"><form class="lf" @onsubmit="Send" @onsubmit:preventDefault><h3>Gửi lệnh duyệt OT</h3>
+    <span class="sub" style="margin:0">Hạn gửi lệnh: hết ngày @_reqDay tháng sau. Hạn duyệt: hết ngày @_closeDay tháng sau.</span>
+    <div class="row"><label>Ngày<input type="date" @bind="_o.Day" max="@Access.Clock.Today.ToString("yyyy-MM-dd")" required /></label>
+        <label>Dự án<select @bind="_o.Project" @bind:after="() => Guard(LoadApprovers)"><option value="">Nội bộ / không dự án</option>
+            @foreach (var p in _projects) { <option value="@p.Id">@p.Id · @p.Name</option> }
+        </select></label></div>
+    <label>Người duyệt OT<select @bind="_o.Approver" required>
+        @if (_approvers.Count == 0) { <option value="">Admin duyệt</option> }
+        @foreach (var a in _approvers) { <option value="@a.EmpId">@a.Name · @a.As</option> }
+    </select></label>
+    <div class="row"><label>Từ giờ<input type="time" @bind="_o.From" required /></label><label>Đến giờ<input type="time" @bind="_o.To" required /></label></div>
+    <div><div style="font-size:14px;color:var(--mute);margin-bottom:6px">Lý do</div><div class="ltypes">
+        @foreach (var x in OtService.Reasons)
+        {
+            <label><input type="radio" name="otr" checked="@(_o.Reason == x)" @onchange="() => _o.Reason = x" />@x</label>
+        }
+    </div></div>
+    <label hidden="@(_o.Reason != "Khác")">Nội dung<textarea @bind="_o.Why" rows="2" maxlength="200" placeholder="Ghi rõ công việc làm thêm"></textarea></label>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("odlg")'>Đóng</button><button>Gửi lệnh duyệt</button></div>
+</form></dialog>
+
+<dialog id="ornd"><form class="lf" @onsubmit="Reject" @onsubmit:preventDefault><h3>Từ chối OT</h3>
+    <label>Lý do<textarea @bind="_why" rows="3" maxlength="300" required></textarea></label>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("ornd")'>Đóng</button><button>Từ chối</button></div>
+</form></dialog>
+
+@code {
+    private DateTime _month;
+    private IReadOnlyList<OtRow> _rows = [];
+    private IReadOnlyList<OtFeed> _feed = [];
+    private MonthGrid? _grid;
+    private IReadOnlyList<Project> _projects = [];
+    private IReadOnlyList<Choice> _approvers = [];
+    private int _otMin = 30, _reqDay = 3, _closeDay = 5;
+    private OtForm _o = new();
+    private OtRow? _target;
+    private string _why = "";
+
+    private sealed class OtForm
+    {
+        public DateTime Day { get; set; }
+        public string Project { get; set; } = "";
+        public string? Approver { get; set; }
+        public TimeOnly From { get; set; } = new(17, 30);
+        public TimeOnly To { get; set; } = new(19, 30);
+        public string Reason { get; set; } = OtService.Reasons[0];
+        public string? Why { get; set; }
+    }
+
+    protected override string[] WatchTables => ["attendance", "ot_requests"];
+
+    protected override async Task ReloadAsync()
+    {
+        if (_month == default) { var t = Access.Clock.Today; _month = new DateTime(t.Year, t.Month, 1); }
+        var ctx = await Att.RuleContextAsync();
+        _otMin = ctx.Settings.OtMin; _reqDay = ctx.Settings.OtReqDay; _closeDay = ctx.Settings.OtCloseDay;
+        var ym = Fmt.Ym(_month);
+        _rows = await Ot.ListAsync(ym);
+        _feed = await Ot.FeedAsync(ym);
+        _grid = await Att.GetMonthAsync(ym);
+    }
+
+    private Task Move(int k) => Guard(() => { _month = _month.AddMonths(k); return ReloadAsync(); });
+
+    private Task OpenNew() => Guard(OpenNewCore);
+
+    private async Task OpenNewCore()
+    {
+        Error = null;
+        var ctx = await Att.RuleContextAsync();
+        _projects = await Ot.ProjectsAsync();
+        _o = new OtForm { Day = ctx.Today, From = TimeOnly.FromTimeSpan(ctx.Settings.WorkEnd), To = TimeOnly.FromTimeSpan(ctx.Settings.WorkEnd).AddHours(2) };
+        var me = Access.MeEmp();
+        if (me != null && Access.Emp(me)?.DefaultWork is { } w && w.StartsWith("p:") && _projects.Any(p => p.Id == w[2..])) _o.Project = w[2..];
+        await LoadApprovers();
+        await ShowDialog("odlg");
+    }
+
+    private async Task LoadApprovers()
+    {
+        var me = Access.MeEmp();
+        if (me == null) return;
+        _approvers = await Ot.ApproverChoicesAsync(me, _o.Project == "" ? null : _o.Project);
+        _o.Approver = _approvers.FirstOrDefault()?.EmpId;
+    }
+
+    private async Task Send()
+    {
+        var me = Access.MeEmp()!;
+        var why = _o.Reason == "Khác" ? _o.Why : _o.Reason + (string.IsNullOrWhiteSpace(_o.Why) ? "" : " · " + _o.Why);
+        if (await Run(() => Ot.SubmitAsync(me, _o.Day, _o.From.ToTimeSpan(), _o.To.ToTimeSpan(), _o.Project == "" ? null : _o.Project, _o.Approver, why), "Đã gửi lệnh duyệt OT"))
+            await CloseDialog("odlg");
+    }
+
+    private Task Approve(OtRow r) => Run(() => Ot.DecideAsync(r.Req.EmployeeId, r.Req.WorkDate, true, null), "Đã duyệt OT");
+
+    private async Task AskReject(OtRow r) { Error = null; _target = r; _why = ""; await ShowDialog("ornd"); }
+
+    private async Task Reject()
+    {
+        if (_target == null) return;
+        if (await Run(() => Ot.DecideAsync(_target.Req.EmployeeId, _target.Req.WorkDate, false, _why), "Đã từ chối OT"))
+            await CloseDialog("ornd");
+    }
+}

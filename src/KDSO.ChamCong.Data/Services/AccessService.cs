@@ -41,9 +41,17 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
 
     public VnClock Clock => clock;
 
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
     public async Task LoadAsync(bool force = false)
     {
         if (_loaded && !force) return;
+        await _gate.WaitAsync();
+        try { await LoadCoreAsync(); } finally { _gate.Release(); }
+    }
+
+    private async Task LoadCoreAsync()
+    {
         var p = await user.GetUserAsync();
         _email = p.FindFirstValue(ClaimTypes.Email) ?? p.Identity?.Name;
         Guid? uid = Guid.TryParse(p.FindFirstValue(ClaimTypes.NameIdentifier), out var g) ? g : null;
@@ -124,6 +132,12 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     /// unless reopened (until_date not passed, not closed early).
     /// </summary>
     public async Task<bool> MonthLockedAsync(string empId, DateTime day)
+    {
+        await _gate.WaitAsync();
+        try { return await MonthLockedCoreAsync(empId, day); } finally { _gate.Release(); }
+    }
+
+    private async Task<bool> MonthLockedCoreAsync(string empId, DateTime day)
     {
         var ym = day.ToString("yyyy-MM");
         var today = clock.Today;

@@ -1,9 +1,105 @@
 ﻿@inherits LayoutComponentBase
+@implements IDisposable
+@inject AccessService Access
+@inject FeedService Feed
+@inject ChangeNotifier Notifier
+@inject IJSRuntime JS
 
-@Body
+<Toaster>
+    <header class="top"><div class="wrap">
+        <nav class="nav">
+            <b>Chấm công</b>
+            <span class="tabs" role="tablist">
+                @foreach (var t in _tabs)
+                {
+                    <NavLink href="@t.Href" Match="@(t.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)" ActiveClass="active">@t.Label</NavLink>
+                }
+            </span>
+            <button type="button" class="bell" @onclick="OpenBell"><span>Thông báo</span>@if (_unread > 0)
+                {
+                    <b>@_unread</b>
+                }</button>
+            <span class="me">
+                <span>@_who</span>
+                <form method="post" action="/dang-xuat"><AntiforgeryToken /><button type="submit">Đăng xuất</button></form>
+            </span>
+        </nav>
+        <SectionOutlet SectionName="top-extra" />
+    </div></header>
+
+    @if (_ready)
+    {
+        @Body
+    }
+
+    <dialog id="ndlg"><form method="dialog"><h3>Thông báo của bạn</h3>
+        <div class="nl">
+            @if (_notes.Count == 0) { <p class="sub">Chưa có thông báo.</p> }
+            @foreach (var n in _notes)
+            {
+                <div class="item @(n.ReadAt == null ? "unread" : "")">@n.Text<time>@n.At.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</time></div>
+            }
+        </div>
+        <div class="btns"><button type="button" class="ghost" @onclick="MarkRead">Đánh dấu đã đọc</button><button>Đóng</button></div>
+    </form></dialog>
+</Toaster>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
+    Có lỗi xảy ra. <a href="." class="reload">Tải lại</a>
     <span class="dismiss">🗙</span>
 </div>
+
+@code {
+    private IReadOnlyList<Tabs.Tab> _tabs = [];
+    private int _unread;
+    private string _who = "";
+    private bool _ready;
+    private IReadOnlyList<Notification> _notes = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Access.LoadAsync();
+        _tabs = Tabs.Visible(Access);
+        var e = Access.Emp(Access.MeEmp());
+        _who = e != null ? e.Name : Access.IsOwner() ? (Access.Email + " · Owner") : (Access.Email ?? "");
+        _unread = await Feed.UnreadAsync();
+        _ready = true;
+        Notifier.Changed += OnChanged;
+    }
+
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    private void OnChanged(ChangeEvent e)
+    {
+        if (e.Table is not ("notifications" or "employees")) return;
+        _ = InvokeAsync(async () =>
+        {
+            await _gate.WaitAsync();
+            try
+            {
+                if (e.Table == "employees") { await Access.LoadAsync(force: true); _tabs = Tabs.Visible(Access); }
+                _unread = await Feed.UnreadAsync();
+                StateHasChanged();
+            }
+            catch { }
+            finally { _gate.Release(); }
+        });
+    }
+
+    private async Task OpenBell()
+    {
+        await _gate.WaitAsync();
+        try { _notes = await Feed.ListAsync(); } finally { _gate.Release(); }
+        StateHasChanged();
+        await JS.InvokeVoidAsync("kd.show", "ndlg");
+    }
+
+    private async Task MarkRead()
+    {
+        await _gate.WaitAsync();
+        try { await Feed.MarkAllReadAsync(); _notes = await Feed.ListAsync(); } finally { _gate.Release(); }
+        _unread = 0;
+    }
+
+    public void Dispose() => Notifier.Changed -= OnChanged;
+}
