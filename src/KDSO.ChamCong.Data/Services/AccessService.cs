@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using KDSO.ChamCong.Core.Entities;
+using KDSO.ChamCong.Core.Rules;
 using Microsoft.EntityFrameworkCore;
 
 namespace KDSO.ChamCong.Data.Services;
@@ -126,6 +127,46 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     {
         if (!ok) throw new UnauthorizedAccessException(message);
     }
+
+    /// <summary>Reference canLead(): Admin or senior (edits project managers).</summary>
+    public bool CanLead() => Full();
+
+    /// <summary>
+    /// Project / task visibility for the signed-in user (reference myProj, seeP, seeT, mates), read from
+    /// projects, tasks, time allocations and OT requests.
+    /// </summary>
+    public async Task<ProjectScope> ProjectScopeAsync()
+    {
+        Need();
+        await _gate.WaitAsync();
+        try
+        {
+            var me = MeEmp();
+            var projects = (await db.ProjectManagers.AsNoTracking().ToListAsync())
+                .GroupBy(x => x.ProjectId).Select(g => (g.Key, (IEnumerable<string>)g.Select(x => x.EmployeeId).ToList())).ToList();
+            var tasks = (await db.Tasks.AsNoTracking().Select(t => new { t.ProjectId, Who = t.Assignees.Select(a => a.EmployeeId).ToList() }).ToListAsync())
+                .Select(t => (t.ProjectId, (IEnumerable<string>)t.Who)).ToList();
+            var allocs = (await db.TimeAllocations.AsNoTracking().Where(a => a.ProjectId != null)
+                    .Select(a => new { a.EmployeeId, a.ProjectId }).Distinct().ToListAsync())
+                .Select(a => (a.EmployeeId, a.ProjectId)).ToList();
+            var refs = allocs.ToList();
+            if (me != null)
+                refs.AddRange((await db.OtRequests.AsNoTracking().Where(o => o.EmployeeId == me && o.ProjectId != null)
+                    .Select(o => o.ProjectId).Distinct().ToListAsync()).Select(p => (me, p)));
+            var mine = ProjectScope.MyProjectsOf(me, projects, tasks, refs);
+            return new ProjectScope(Full(), me, mine, CanViewEmp, ProjectScope.MatesOf(mine, projects, tasks, allocs));
+        }
+        finally { _gate.Release(); }
+    }
+
+    /// <summary>Reference myProj(): projects the signed-in user takes part in.</summary>
+    public async Task<IReadOnlySet<string>> MyProjectsAsync() => (HashSet<string>)(await ProjectScopeAsync()).MyProjects;
+
+    /// <summary>Reference seeP.</summary>
+    public async Task<bool> SeeProjectAsync(string? projectId) => (await ProjectScopeAsync()).SeeProject(projectId);
+
+    /// <summary>Reference seeT.</summary>
+    public async Task<bool> SeeTaskAsync(TaskItem t) => (await ProjectScopeAsync()).SeeTask(t);
 
     /// <summary>
     /// Reference locked(): staff month is locked once submitted or after sub_day of the next month,

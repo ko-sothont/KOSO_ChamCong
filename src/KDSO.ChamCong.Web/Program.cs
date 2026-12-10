@@ -68,6 +68,8 @@ builder.Services.AddScoped<AttendanceService>();
 builder.Services.AddScoped<LeaveService>();
 builder.Services.AddScoped<OtService>();
 builder.Services.AddScoped<EmployeeService>();
+builder.Services.AddScoped<ProjectService>();
+builder.Services.AddScoped<TaskService>();
 
 var app = builder.Build();
 

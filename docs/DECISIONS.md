@@ -12,3 +12,6 @@
 | 8 | Admin = `employees.is_admin`; quản lý chung = `is_gm` **và không có quản lý** (giống `isGM`/`seniors()` của trang mẫu). | Spec §9a mục 2. |
 | 9 | Kiểu `date` → `DateTime` (phần ngày), `time` → `TimeSpan` trong thư viện Core (netstandard2.0, dùng được cho Revit 2024). | Spec §5. |
 | 10 | Đăng nhập bằng ASP.NET Core Identity (khoá Guid). Kích hoạt tài khoản bằng mã 6 số do Admin cấp, hạn 7 ngày. | Spec §8.3; tránh người khác biết Gmail kích hoạt hộ. |
+| 11 | Dự án / Công việc (T1): quyền xem theo `seeP`/`seeT`/`myProj`/`mates` tính ở `AccessService.ProjectScopeAsync()` (dự án mình nắm chính, có việc được giao, có giờ phân bổ hoặc lệnh OT). Thêm/sửa/xoá dự án: Admin; người nắm chính: Admin hoặc quản lý chung (`canLead`). Phân bổ giờ: Admin hoặc chính nhân viên (giống policy `time_allocations`). | Trang mẫu và schema.sql. |
+| 12 | Ra ca / chấm công hộ có giờ ra mà ngày chưa có phân bổ thì tự ghi một dòng phân bổ mặc định (`defA`: việc mặc định của nhân viên, hạng mục đầu tiên). | Giống `punch` và chấm hộ của trang mẫu. |
+| 13 | Kanban: kéo thả, và bàn phím (Enter mở việc, mũi tên trái/phải chuyển cột). Bộ lọc không lưu vào trình duyệt; `?p=` mở sẵn theo dự án (nút "Mở bảng việc"). Tab Dự án có nút đổi tháng vì không dùng chung tháng với Bảng công. | Khả năng truy cập; trang mẫu dùng `view` chung. |

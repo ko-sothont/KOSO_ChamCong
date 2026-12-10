@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @inherits PageBase
 @inject AttendanceService Att
+@inject ProjectService Proj
 
 <PageTitle>Bảng công · Chấm công</PageTitle>
 
@@ -72,8 +73,41 @@
 <dialog id="eddlg"><form class="lf" @onsubmit="SaveEdit" @onsubmit:preventDefault>
     <h3>Sửa giờ ngày @Fmt.Dmy(_ed.Day)</h3>
     <span class="sub" style="margin:0">@_ed.Name · mỗi lần sửa được lưu lại người sửa, giờ cũ → mới và lý do.</span>
-    <div class="row"><label>Giờ vào<input type="time" @bind="_ed.In" /></label><label>Giờ ra<input type="time" @bind="_ed.Out" /></label></div>
-    <label>Lý do sửa<textarea @bind="_ed.Reason" rows="2" maxlength="200" required placeholder="Ví dụ: quên chấm ra, máy hỏng"></textarea></label>
+    <div class="row"><label>Giờ vào<input type="time" @bind="_ed.In" @bind:after="AlUpd" /></label><label>Giờ ra<input type="time" @bind="_ed.Out" @bind:after="AlUpd" /></label></div>
+    @if (TimesChanged())
+    {
+        <label>Lý do sửa<textarea @bind="_ed.Reason" rows="2" maxlength="200" required placeholder="Ví dụ: quên chấm ra, máy hỏng"></textarea></label>
+    }
+    @if (_ed.CanAlloc && _ed.Keep)
+    {
+        var sum = _ed.Alloc.Sum(a => a.Hours ?? 0);
+        var tot = AlTot();
+        <fieldset><legend>Phân bổ giờ theo dự án</legend>
+            <div>
+                @foreach (var a in _ed.Alloc)
+                {
+                    var row = a;
+                    <div class="alr">
+                        <select aria-label="Dự án hoặc công việc" @bind="row.ProjectId">
+                            <option value="">Nội bộ / không dự án</option>
+                            @foreach (var p in _projects)
+                            {
+                                <optgroup label="@p.Id · @p.Name"><option value="@p.Id">@p.Id · việc chung</option></optgroup>
+                            }
+                        </select>
+                        <select aria-label="Hạng mục" @bind="row.Category">
+                            @foreach (var c in _cats) { <option value="@c">@c</option> }
+                            @if (!string.IsNullOrEmpty(row.Category) && !_cats.Contains(row.Category)) { <option value="@row.Category">@row.Category</option> }
+                        </select>
+                        <input type="number" min="0" max="24" step="0.25" aria-label="Số giờ" @bind="row.Hours" @bind:event="oninput" />
+                        <button type="button" class="ghost" aria-label="Xoá dòng" @onclick="() => _ed.Alloc.Remove(row)">×</button>
+                    </div>
+                }
+            </div>
+            <div class="alfoot"><button type="button" class="ghost" @onclick="AlAdd">+ Thêm dòng</button>
+                <span>Đã phân bổ <b class="@(AllocationRules.Matches([sum], tot) ? "" : "bad")">@Fmt.Num(sum)</b> / @Fmt.Num(tot) giờ làm</span></div>
+        </fieldset>
+    }
     @if (Error != null) { <div class="err">@Error</div> }
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("eddlg")'>Đóng</button><button>Lưu</button></div>
 </form></dialog>
@@ -93,6 +127,71 @@
         public TimeOnly? In { get; set; }
         public TimeOnly? Out { get; set; }
         public string Reason { get; set; } = "";
+        // Time allocation (reference openEd alrows)
+        public Attendance? Rec { get; set; }
+        public bool CanAlloc { get; set; }
+        public bool Keep { get; set; } = true;
+        public List<AllocInput> Alloc { get; set; } = [];
+        public decimal? AlPrev { get; set; }
+    }
+
+    [SupplyParameterFromQuery(Name = "e")] public string? EditKey { get; set; }
+    private (string Emp, DateTime Day)? _pending;
+    private IReadOnlyList<Project> _projects = [];
+    private IReadOnlyList<string> _cats = [];
+
+    protected override void OnInitialized()
+    {
+        // Link "x giờ chưa phân bổ" from tab Dự án: /bang-cong?e=NV003|2026-12-08 opens that day's dialog.
+        var parts = (EditKey ?? "").Split('|');
+        if (parts.Length == 2 && DateTime.TryParseExact(parts[1], "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var d))
+        {
+            _pending = (parts[0], d);
+            _month = new DateTime(d.Year, d.Month, 1);
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_pending is not { } p || _grid == null) return;
+        _pending = null;
+        var row = _grid.Rows.FirstOrDefault(r => r.Emp.Id == p.Emp);
+        var cell = row?.Cells.FirstOrDefault(c => c.Day == p.Day);
+        if (row != null && cell != null) { await OpenEdit(row, cell); StateHasChanged(); }
+    }
+
+    private bool TimesChanged() =>
+        _ed.In?.ToTimeSpan() != _ed.Rec?.CheckIn || _ed.Out?.ToTimeSpan() != _ed.Rec?.CheckOut;
+
+    /// <summary>Reference alTot: worked hours of the form (status of the record, times of the form).</summary>
+    private decimal AlTot()
+    {
+        if (_grid == null) return 0;
+        var i = _ed.Rec == null ? null : AttendanceService.ToInput(_ed.Rec);
+        return AllocationRules.Total(i?.Status, i?.LeaveFraction ?? 1, i?.HalfPart, _ed.In?.ToTimeSpan(), _ed.Out?.ToTimeSpan(), _ed.Day, _grid.Ctx);
+    }
+
+    /// <summary>Reference alUpd: a single row still equal to the old total follows the new total.</summary>
+    private void AlUpd()
+    {
+        var t = AlTot();
+        var v = AllocationRules.FollowSingle(_ed.Alloc.Select(a => a.Hours ?? 0).ToList(), _ed.AlPrev, t);
+        if (v != null) _ed.Alloc[0].Hours = v;
+        _ed.AlPrev = t;
+    }
+
+    private AllocInput DefA(decimal? h)
+    {
+        var a = AllocationRules.Default(Access.Emp(_ed.Emp)!, _cats, h ?? 0);
+        return new AllocInput { ProjectId = _projects.Any(p => p.Id == a.ProjectId) ? a.ProjectId : "", Category = a.Category, Hours = h };
+    }
+
+    /// <summary>Reference aladd: new row with the default work and the hours still to allocate.</summary>
+    private void AlAdd()
+    {
+        var rest = AllocationRules.Q4(AlTot() - _ed.Alloc.Sum(a => a.Hours ?? 0));
+        _ed.Alloc.Add(DefA(rest > 0 ? rest : null));
+        AlUpd();
     }
 
     protected override async Task ReloadAsync()
@@ -120,16 +219,48 @@
         Error = null;
         _ed = new EditForm
         {
-            Emp = row.Emp.Id, Name = row.Emp.Name, Day = cell.Day,
+            Emp = row.Emp.Id, Name = row.Emp.Name, Day = cell.Day, Rec = cell.Rec,
             In = cell.Rec?.CheckIn is { } i ? TimeOnly.FromTimeSpan(i) : null,
             Out = cell.Rec?.CheckOut is { } o ? TimeOnly.FromTimeSpan(o) : null,
+            CanAlloc = Proj.CanAllocate(row.Emp.Id),
+            Keep = AllocationRules.KeepTimes(cell.Rec?.Status, cell.Rec?.LeavePart),
         };
+        if (_ed.CanAlloc)
+        {
+            IReadOnlyList<TimeAllocation> rows = [];
+            await Guard(async () =>
+            {
+                _projects = await Proj.OptionsAsync();
+                _cats = await Proj.CategoriesAsync();
+                rows = await Proj.GetAllocationsAsync(row.Emp.Id, cell.Day);
+            });
+            _ed.Alloc = rows.Count > 0
+                ? rows.Select(a => new AllocInput { ProjectId = a.ProjectId ?? "", Category = a.Category, Hours = a.Hours }).ToList()
+                : cell.Rec is { CheckIn: not null, CheckOut: not null } && string.IsNullOrEmpty(cell.Rec.Status) ? [DefA(AlTot())] : [];
+            AlUpd();
+        }
         await ShowDialog("eddlg");
     }
 
     private async Task SaveEdit()
     {
-        if (await Run(() => Att.EditAsync(_ed.Emp, _ed.Day, _ed.In?.ToTimeSpan(), _ed.Out?.ToTimeSpan(), _ed.Reason), "Đã lưu giờ công"))
+        var changed = TimesChanged();
+        var alloc = _ed.CanAlloc && _ed.Keep;
+        if (alloc)
+        {
+            var hs = _ed.Alloc.Select(a => AllocationRules.Q4(a.Hours ?? 0)).Where(h => h > 0).ToList();
+            if (hs.Count > 0 && !AllocationRules.Matches(hs, AlTot()))
+            {
+                Error = $"Tổng phân bổ phải bằng giờ làm: đã phân bổ {Fmt.Num(hs.Sum())} / {Fmt.Num(AlTot())} giờ";
+                return;
+            }
+        }
+        if (!changed && !alloc) { await CloseDialog("eddlg"); return; }
+        if (await Run(async () =>
+            {
+                if (changed) await Att.EditAsync(_ed.Emp, _ed.Day, _ed.In?.ToTimeSpan(), _ed.Out?.ToTimeSpan(), _ed.Reason);
+                if (alloc) await Proj.SaveAllocationsAsync(_ed.Emp, _ed.Day, _ed.Alloc);
+            }, "Đã lưu giờ công"))
             await CloseDialog("eddlg");
     }
 }

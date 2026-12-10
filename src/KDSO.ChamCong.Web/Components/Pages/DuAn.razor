@@ -1,4 +1,194 @@
 @page "/du-an"
 @attribute [Authorize]
+@inherits PageBase
+@inject ProjectService Proj
+@inject NavigationManager Nav
+
 <PageTitle>Dự án · Chấm công</PageTitle>
-<Later Title="Dự án" Sub="Danh sách dự án, người nắm chính và giờ đã phân bổ." />
+
+<section class="band"><div class="wrap">
+    <h2>Dự án</h2>
+    <p class="sub">Giờ làm được phân bổ theo dự án và hạng mục. Bấm vào dự án để xem chi tiết theo người và hạng mục.</p>
+    <div class="mhead">
+        <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>
+        <span class="sp"></span>
+        @if (Access.Full()) { <button class="ghost" @onclick="Csv">Sao chép CSV giờ dự án</button> }
+    </div>
+    @if (_page != null)
+    {
+        @if (_page.Unallocated.Count > 0)
+        {
+            <div class="ua"><b>@Fmt.Num(_page.Unallocated.Sum(x => x.Hours)) giờ chưa phân bổ</b> trong tháng, ở @_page.Unallocated.Count ngày công. Bấm để phân bổ:<br>
+                @foreach (var x in _page.Unallocated.Take(16))
+                {
+                    <button class="ghost" @onclick='() => Nav.NavigateTo($"/bang-cong?e={x.EmpId}|{x.Day:yyyy-MM-dd}")'>@(Access.Emp(x.EmpId)?.Name) · @Fmt.Dm(x.Day) · @(Fmt.Num(x.Hours))h</button>
+                }
+            </div>
+        }
+        <div class="plist">
+            @foreach (var p in _page.Rows)
+            {
+                var pct = p.Budget > 0 ? p.Used / p.Budget * 100 : 0;
+                var meta = new List<string>();
+                if (!string.IsNullOrEmpty(p.Client)) meta.Add(p.Client);
+                if (p.Real) meta.Add(TaskRules.ProjectStatus[p.Status]);
+                if (p.TaskCount > 0) meta.Add($"Việc xong {p.TaskDone}/{p.TaskCount}");
+                if (p.Real) meta.Add("Nắm chính: " + Names(p.Managers));
+                <details class="prj" @key="p.Id">
+                    <summary>
+                        <div><b>@(p.Id != "" ? p.Id + " · " + p.Name : p.Name)</b><small>@string.Join(" · ", meta)@if (p.TaskOverdue > 0) {<text> · </text><span style="color:var(--red);font-weight:700">@p.TaskOverdue việc quá hạn</span>}</small></div>
+                        <div class="n"><b>@Fmt.Num(p.MonthHours)</b><small>giờ tháng này</small></div>
+                        <div class="n"><b>@p.People.Count</b><small>người</small></div>
+                        <div class="n hide"><b>@Fmt.Num(p.Used)</b><small>tổng giờ</small></div>
+                        <div>
+                            @if (p.Budget > 0)
+                            {
+                                <div class="bar @(pct > 90 ? "hot" : "")"><i style="width:@(Math.Min(100, pct).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))%"></i></div>
+                                <div class="pct">@Fmt.Num(p.Used) / @Fmt.Num(p.Budget) giờ · @Math.Round(pct, MidpointRounding.AwayFromZero)%</div>
+                            }
+                            else { <div class="pct">Không đặt ngân sách</div> }
+                        </div>
+                    </summary>
+                    <div class="pbody">
+                        @if (p.People.Count > 0)
+                        {
+                            <div class="scroll"><table class="mini">
+                                <thead><tr><th>Nhân viên</th>@foreach (var c in p.Cats) { <th>@c</th> }<th>Tổng</th></tr></thead>
+                                <tbody>
+                                    @foreach (var (id, cats) in p.People)
+                                    {
+                                        <tr><td>@(Access.Emp(id)?.Name ?? id)</td>
+                                            @foreach (var c in p.Cats) { <td>@(cats.TryGetValue(c, out var h) && h != 0 ? Fmt.Num(h) : "")</td> }
+                                            <td><b>@Fmt.Num(cats.Values.Sum())</b></td></tr>
+                                    }
+                                </tbody>
+                                <tfoot><tr><td>Tổng</td>@foreach (var c in p.Cats) { <td>@Fmt.Num(p.CatTotals[c])</td> }<td>@Fmt.Num(p.MonthHours)</td></tr></tfoot>
+                            </table></div>
+                        }
+                        else { <p class="sub" style="margin:0">Chưa có giờ nào trong tháng này.</p> }
+                        @if (p.Real)
+                        {
+                            @if (Access.CanLead())
+                            {
+                                <div class="pms"><b style="color:var(--ink)">Người nắm chính</b> (duyệt OT của dự án, chọn được nhiều người):
+                                    @foreach (var e in _page.Employees.Where(e => !Access.IsLeft(e.Id) || p.Managers.Contains(e.Id)))
+                                    {
+                                        <label><input type="checkbox" checked="@p.Managers.Contains(e.Id)" @onchange="ev => SetPm(p.Id, e.Id, ev)" />@e.Name</label>
+                                    }
+                                </div>
+                            }
+                            <div class="pedit">
+                                <button class="ghost free" @onclick='() => Nav.NavigateTo("/cong-viec?p=" + Uri.EscapeDataString(p.Id))'>Mở bảng việc · @(p.TaskCount - p.TaskDone) việc mở@(p.TaskOverdue > 0 ? $", {p.TaskOverdue} quá hạn" : "")</button>
+                                <select aria-label="Trạng thái" disabled="@(!_admin)" value="@p.Status" @onchange="ev => SetStatus(p.Id, ev)">
+                                    @foreach (var (v, l) in TaskRules.ProjectStatus) { <option value="@v" selected="@(p.Status == v)">@l</option> }
+                                </select>
+                                <label class="sub" style="margin:0">Ngân sách <input type="number" min="0" style="width:100px" value="@(p.Budget > 0 ? p.Budget.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) : "")" disabled="@(!_admin)" aria-label="Ngân sách giờ" @onchange="ev => SetBudget(p.Id, ev)" /> giờ</label>
+                                <button class="ghost" disabled="@(!_admin)" @onclick="() => Delete(p.Id)">@(_delAsk == p.Id ? "Bấm lần nữa để xoá (giờ đã ghi vẫn giữ)" : "Xoá dự án")</button>
+                            </div>
+                        }
+                    </div>
+                </details>
+            }
+            @if (_page.Rows.Count == 0)
+            {
+                <div class="empty">@(Access.Full() ? "Chưa có dự án. Thêm dự án ở ô bên dưới." : "Bạn chưa tham gia dự án nào. Dự án sẽ hiện ở đây khi bạn được giao việc hoặc phân bổ giờ.")</div>
+            }
+        </div>
+        @if (_admin)
+        {
+            <form class="padd" @onsubmit="Add" @onsubmit:preventDefault>
+                <input @bind="_new.Id" placeholder="Mã dự án" required maxlength="16" aria-label="Mã dự án" />
+                <input @bind="_new.Name" placeholder="Tên dự án" required maxlength="80" aria-label="Tên dự án" />
+                <input @bind="_new.Client" placeholder="Chủ đầu tư" maxlength="60" aria-label="Chủ đầu tư" />
+                <input @bind="_new.Budget" type="number" min="0" step="1" placeholder="Ngân sách giờ" aria-label="Ngân sách giờ" />
+                <button>Thêm dự án</button>
+            </form>
+        }
+    }
+</div></section>
+
+<dialog id="cdlg"><form method="dialog"><h3>Giờ dự án dạng CSV</h3><span class="sub">@_csvMsg</span><textarea id="ctxt" readonly value="@_csv" aria-label="Giờ dự án dạng CSV"></textarea><div class="btns"><button>Đóng</button></div></form></dialog>
+
+@code {
+    private DateTime _month;
+    private ProjectPage? _page;
+    private bool _admin;
+    private string? _delAsk;
+    private string _csv = "", _csvMsg = "";
+    private NewProject _new = new();
+
+    private sealed class NewProject
+    {
+        public string Id { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string? Client { get; set; }
+        public decimal? Budget { get; set; }
+    }
+
+    protected override string[] WatchTables => ["projects", "tasks", "time_allocations", "attendance", "ot_requests"];
+
+    protected override async Task ReloadAsync()
+    {
+        if (_month == default) { var t = Access.Clock.Today; _month = new DateTime(t.Year, t.Month, 1); }
+        _admin = Access.IsAdmin();
+        _page = await Proj.ListAsync(Fmt.Ym(_month));
+    }
+
+    private Task Move(int k) => Guard(() => { _month = _month.AddMonths(k); return ReloadAsync(); });
+
+    private string Names(IEnumerable<string> ids)
+    {
+        var n = ids.Select(id => Access.Emp(id)?.Name).Where(x => x != null).ToList();
+        return n.Count > 0 ? string.Join(", ", n) : "chưa có";
+    }
+
+    private async Task SetPm(string pid, string eid, ChangeEventArgs e)
+    {
+        string? msg = null;
+        await Run(async () => msg = await Proj.SetManagerAsync(pid, eid, e.Value is true));
+        if (msg != null) Toaster?.Show(msg);
+    }
+
+    private Task SetStatus(string pid, ChangeEventArgs e) =>
+        Run(() => Proj.SetStatusAsync(pid, e.Value?.ToString() ?? "active"), "Đã cập nhật trạng thái dự án");
+
+    private Task SetBudget(string pid, ChangeEventArgs e) =>
+        Run(() => Proj.SetBudgetAsync(pid, decimal.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var b) ? b : 0), "Đã cập nhật ngân sách");
+
+    private async Task Delete(string pid)
+    {
+        if (_delAsk != pid)
+        {
+            _delAsk = pid;
+            _ = Task.Delay(4000).ContinueWith(_ => InvokeAsync(() => { if (_delAsk == pid) { _delAsk = null; StateHasChanged(); } }));
+            return;
+        }
+        _delAsk = null;
+        string? msg = null;
+        await Run(async () => msg = await Proj.DeleteAsync(pid));
+        if (msg != null) Toaster?.Show(msg);
+    }
+
+    private async Task Add()
+    {
+        string? msg = null;
+        if (await Run(async () => msg = await Proj.CreateAsync(_new.Id, _new.Name, _new.Client, _new.Budget)))
+        {
+            _new = new();
+            Toaster?.Show(msg!);
+        }
+    }
+
+    private async Task Csv()
+    {
+        await Guard(async () => _csv = await Proj.CsvAsync(Fmt.Ym(_month)));
+        _csvMsg = "Đang sao chép…";
+        await ShowDialog("cdlg");
+        try
+        {
+            await JS.InvokeVoidAsync("navigator.clipboard.writeText", _csv);
+            _csvMsg = "Đã sao chép vào bộ nhớ tạm. Dán vào Excel hoặc Google Sheets.";
+        }
+        catch (JSException) { _csvMsg = "Hãy chọn toàn bộ và sao chép thủ công."; }
+    }
+}

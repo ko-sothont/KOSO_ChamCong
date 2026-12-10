@@ -1,4 +1,330 @@
 @page "/cong-viec"
 @attribute [Authorize]
+@inherits PageBase
+@inject TaskService Tasks
+
 <PageTitle>Công việc · Chấm công</PageTitle>
-<Later Title="Công việc" Sub="Kéo thẻ giữa các cột để đổi trạng thái. Giờ chấm công gắn vào việc được cộng thẳng vào thẻ." />
+
+<section class="band"><div class="wrap">
+    <h2>Công việc</h2>
+    <p class="sub">Kéo thẻ giữa các cột để đổi trạng thái. Giờ chấm công gắn vào việc được cộng thẳng vào thẻ.</p>
+    @if (_b != null)
+    {
+        var today = Access.Clock.Today;
+        var soon = TaskRules.Soon(today);
+        var list = Filtered().ToList();
+        <div class="kbar">
+            <select aria-label="Lọc theo dự án" value="@_fp" @onchange="e => _fp = e.Value?.ToString() ?? string.Empty">
+                <option value="">@(_b.Full ? "Tất cả dự án" : "Tất cả dự án của tôi")</option>
+                @foreach (var p in _b.Projects) { <option value="@p.Id" selected="@(_fp == p.Id)">@p.Id · @p.Name</option> }
+            </select>
+            <select aria-label="Lọc theo người" value="@_fw" @onchange="e => _fw = e.Value?.ToString() ?? string.Empty">
+                <option value="">Mọi người</option>
+                @foreach (var e in _b.People) { <option value="@e.Id" selected="@(_fw == e.Id)">Việc của @e.Name</option> }
+                <option value="-" selected="@(_fw == "-")">Chưa giao cho ai</option>
+            </select>
+            <input type="search" placeholder="Tìm việc hoặc nhãn" aria-label="Tìm việc" @bind="_fq" @bind:event="oninput" />
+            <label class="chk"><input type="checkbox" @bind="_fo" /> Quá hạn</label>
+            <span class="sp"></span>
+            <div class="seg" role="group" aria-label="Kiểu xem">
+                <button type="button" class="@(_fv == "k" ? "on" : "")" aria-pressed="@(_fv == "k")" @onclick='() => _fv = "k"'>Kanban</button><button type="button" class="@(_fv == "l" ? "on" : "")" aria-pressed="@(_fv == "l")" @onclick='() => _fv = "l"'>Danh sách</button>
+            </div>
+            <button type="button" @onclick="() => OpenTask(null)">+ Việc mới</button>
+        </div>
+        <div class="kstat">
+            <div><strong>@list.Count(t => t.Stage < 3)</strong><small>Việc đang mở</small></div>
+            <div class="r"><strong>@list.Count(t => TaskRules.Overdue(t, today))</strong><small>Quá hạn</small></div>
+            <div><strong>@list.Count(t => t.Stage < 3 && t.Due != null && t.Due >= today && t.Due <= soon)</strong><small>Đến hạn trong 3 ngày</small></div>
+            <div><strong>@list.Count(t => t.Stage == 3 && t.DoneAt is { } d && d.Year == today.Year && d.Month == today.Month)</strong><small>Xong trong tháng</small></div>
+        </div>
+        @if (_fv == "k")
+        {
+            <div class="board">
+                @for (var i = 0; i < TaskRules.Stages.Length; i++)
+                {
+                    var s = i;
+                    var ts = list.Where(t => t.Stage == s).ToList();
+                    ts.Sort(TaskRules.Compare);
+                    <div class="col @(_over == s ? "over" : "")" @ondragenter="() => _over = s" @ondragover:preventDefault @ondrop="() => Drop(s)">
+                        <h3>@TaskRules.Stages[s]<small>@ts.Count việc · @(Fmt.Num(ts.Sum(t => t.EstHours ?? 0)))h</small></h3>
+                        @foreach (var t in ts) { @Card(t, today) }
+                        <input class="qadd" placeholder="+ Thêm nhanh, nhấn Enter" aria-label="Thêm nhanh vào cột @TaskRules.Stages[s]" maxlength="120"
+                               data-q="@s" value="@_qadd[s]" @oninput="e => _qadd[s] = e.Value?.ToString() ?? string.Empty" @onkeydown="e => QuickAdd(e, s)" />
+                    </div>
+                }
+            </div>
+        }
+        else
+        {
+            var groups = Access.Employees.Values.OrderBy(e => e.Sort).ThenBy(e => e.Id).Select(e => (Id: e.Id, Name: e.Name)).ToList();
+            if (_b.Full) groups.Add(("-", "Chưa giao cho ai"));
+            var any = false;
+            <div class="scroll"><table class="tl">
+                <thead><tr><th>Việc</th><th class="hide">Dự án</th><th>Trạng thái</th><th class="n">Hạn</th><th class="n">Giờ</th><th class="hide">Người</th></tr></thead>
+                <tbody>
+                    @foreach (var g in groups)
+                    {
+                        var ts = list.Where(t => g.Id == "-" ? t.Assignees.Count == 0 : t.Assignees.Any(a => a.EmployeeId == g.Id)).ToList();
+                        if (ts.Count == 0) continue;
+                        any = true;
+                        ts.Sort(DoneLast);
+                        <tr><th class="grp" colspan="6">@g.Name <small>· @ts.Count(t => t.Stage < 3) việc mở · @ts.Count(t => TaskRules.Overdue(t, today)) quá hạn</small></th></tr>
+                        @foreach (var t in ts)
+                        {
+                            <tr class="@(t.Stage == 3 ? "done" : "")" data-t="@t.Id" tabindex="0" @onclick="() => OpenTask(t.Id)" @onkeydown="e => RowKey(e, t)">
+                                <td>@Pri(t) @t.Title</td><td class="hide">@(t.ProjectId ?? "Nội bộ")</td>
+                                <td><select aria-label="Trạng thái" value="@t.Stage" @onclick:stopPropagation @onkeydown:stopPropagation @onchange="e => SetStage(t.Id, e)">
+                                    @for (var i = 0; i < TaskRules.Stages.Length; i++) { <option value="@i" selected="@(t.Stage == i)">@TaskRules.Stages[i]</option> }
+                                </select></td>
+                                <td class="n"><span class="@TaskRules.DueClass(t, today)" style="@(TaskRules.Overdue(t, today) ? "color:var(--red);font-weight:700" : "")">@TaskRules.DueText(t, today)</span></td>
+                                <td class="n">@Fmt.Num(Logged(t))@(t.EstHours > 0 ? " / " + Fmt.Num(t.EstHours.Value) : "")h</td>
+                                <td class="hide"><span class="av" style="display:flex;padding-left:6px">@foreach (var a in t.Assignees) { @Avatar(a.EmployeeId) }</span></td>
+                            </tr>
+                        }
+                    }
+                    @if (!any) { <tr><td colspan="6" class="sub">Không có việc nào khớp bộ lọc.</td></tr> }
+                </tbody>
+            </table></div>
+        }
+    }
+</div></section>
+
+<dialog id="tdlg"><form id="tf" @onsubmit="Save" @onsubmit:preventDefault>
+    <input class="ttl" required maxlength="120" placeholder="Tên công việc" aria-label="Tên công việc" @bind="_f.Title" />
+    <div class="row"><label>Dự án<select @bind="_f.ProjectId">
+            <option value="">Nội bộ / không dự án</option>
+            @foreach (var p in _b?.AllProjects ?? []) { <option value="@p.Id">@p.Id · @p.Name</option> }
+        </select></label>
+        <label>Trạng thái<select @bind="_f.Stage">
+            @for (var i = 0; i < TaskRules.Stages.Length; i++) { <option value="@i">@TaskRules.Stages[i]</option> }
+        </select></label></div>
+    <div class="row"><label>Hạn chót<input type="date" @bind="_f.Due" /></label><label>Giờ dự kiến<input type="number" min="0" step="0.5" @bind="_f.Est" /></label></div>
+    <div class="row"><label>Hạng mục<select @bind="_f.Category">
+            @foreach (var c in _b?.Categories ?? []) { <option value="@c">@c</option> }
+            @if (!string.IsNullOrEmpty(_f.Category) && _b?.Categories.Contains(_f.Category) != true) { <option value="@_f.Category">@_f.Category</option> }
+        </select></label>
+        <label>Ưu tiên<select @bind="_f.Priority">
+            @for (var i = 0; i < TaskRules.Priorities.Length; i++) { <option value="@i">@TaskRules.Priorities[i]</option> }
+        </select></label></div>
+    <fieldset><legend>Người thực hiện</legend><div class="chips">
+        @foreach (var e in Assignable())
+        {
+            <label><input type="checkbox" checked="@_f.Who.Contains(e.Id)" @onchange="ev => ToggleWho(e.Id, ev)" />@Avatar(e.Id)@e.Name</label>
+        }
+        @if (!Assignable().Any()) { <span class="sub">Chưa có nhân viên.</span> }
+    </div></fieldset>
+    <label>Nhãn, cách nhau bằng dấu phẩy<input maxlength="120" placeholder="LOD 350, Tầng 5, RFI" @bind="_f.Tags" /></label>
+    <label>Mô tả<textarea rows="3" maxlength="1000" @bind="_f.Description"></textarea></label>
+    <fieldset><legend>Checklist</legend>
+        <div style="display:grid;gap:6px">
+            @for (var i = 0; i < _f.Checklist.Count; i++)
+            {
+                var k = i;
+                var c = _f.Checklist[k];
+                <div class="cli @(c.D ? "ok" : "")"><input type="checkbox" aria-label="Đã xong" checked="@c.D" @onchange="ev => c.D = ev.Value is true" /><span>@c.X</span><button type="button" class="ghost" aria-label="Xoá mục" @onclick="() => _f.Checklist.RemoveAt(k)">×</button></div>
+            }
+        </div>
+        <div class="row1"><input id="tcli" placeholder="Thêm mục kiểm tra" aria-label="Thêm mục checklist" maxlength="120" data-enter="tcla" @bind="_cli" @bind:event="oninput" /><button type="button" class="ghost" id="tcla" @onclick="ClAdd">Thêm</button></div>
+    </fieldset>
+    <p class="sub" id="tlog">@LogText()</p>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns">
+        @if (_f.Id != null) { <button type="button" class="ghost" @onclick="Delete">@(_delAsk ? "Bấm lần nữa để xoá" : "Xoá việc")</button> }
+        <button type="button" class="ghost" @onclick='() => CloseDialog("tdlg")'>Huỷ</button><button>Lưu</button>
+    </div>
+</form></dialog>
+
+@code {
+    [SupplyParameterFromQuery(Name = "p")] public string? QueryProject { get; set; }
+
+    private BoardData? _b;
+    private string _fp = "", _fw = "", _fq = "", _fv = "k";
+    private bool _fo;
+    private int? _over;
+    private string? _drag;
+    private readonly string[] _qadd = ["", "", "", ""];
+    private TaskForm _f = new();
+    private string _cli = "";
+    private bool _delAsk;
+    private string? _focus;
+
+    protected override string[] WatchTables => ["tasks", "projects", "time_allocations"];
+
+    protected override void OnInitialized()
+    {
+        if (!string.IsNullOrEmpty(QueryProject)) { _fp = QueryProject; _fw = ""; _fo = false; }
+    }
+
+    protected override async Task ReloadAsync()
+    {
+        _b = await Tasks.BoardAsync();
+        if (_fp != "" && _b.AllProjects.All(p => p.Id != _fp)) _fp = "";
+        if (_fw != "" && _fw != "-" && Access.Emp(_fw) == null) _fw = "";
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_focus != null) { var s = _focus; _focus = null; await JS.InvokeVoidAsync("kd.focus", s); }
+    }
+
+    private IEnumerable<TaskItem> Filtered()
+    {
+        var today = Access.Clock.Today;
+        var q = _fq.Trim().ToLowerInvariant();
+        return _b!.Tasks.Where(t =>
+            (_fp == "" || t.ProjectId == _fp) &&
+            (_fw == "" || (_fw == "-" ? t.Assignees.Count == 0 : t.Assignees.Any(a => a.EmployeeId == _fw))) &&
+            (q == "" || (t.Title + " " + string.Join(" ", t.Tags) + " " + t.ProjectId).ToLowerInvariant().Contains(q)) &&
+            (!_fo || TaskRules.Overdue(t, today)));
+    }
+
+    private decimal Logged(TaskItem t) => _b!.Logged.TryGetValue(t.Id, out var l) ? l.Sum(x => x.Hours) : 0;
+
+    private IEnumerable<Employee> Assignable()
+    {
+        var a = _b?.Assignable ?? [];
+        return a.Concat(_f.Who.Where(id => a.All(e => e.Id != id)).Select(Access.Emp).OfType<Employee>());
+    }
+
+    private static int DoneLast(TaskItem a, TaskItem b) =>
+        (a.Stage == 3) != (b.Stage == 3) ? (a.Stage == 3 ? 1 : -1) : TaskRules.Compare(a, b);
+
+    private RenderFragment Avatar(string id) => __builder =>
+    {
+        var name = Access.Emp(id)?.Name ?? id;
+        <i style="background:@TaskRules.Color(id)" title="@name">@TaskRules.Initials(name)</i>
+    };
+
+    private static RenderFragment Pri(TaskItem t) => __builder =>
+    {
+        if (t.Priority > 0) { <span class="star on">@(t.Priority > 1 ? "★★" : "★")</span> }
+    };
+
+    private RenderFragment Card(TaskItem t, DateTime today) => __builder =>
+    {
+        var h = Logged(t);
+        var cl = TaskService.ReadChecklist(t.Checklist);
+        var pname = t.ProjectId != null ? t.ProjectId + " · " + (_b!.AllProjects.FirstOrDefault(p => p.Id == t.ProjectId)?.Name ?? "đã xoá") : "Nội bộ";
+        <article @key="t.Id" class="kc @(_drag == t.Id ? "dragging" : "")" draggable="true" data-t="@t.Id" tabindex="0" style="--pc:@TaskRules.Color(t.ProjectId)"
+                 aria-keyshortcuts="Enter ArrowLeft ArrowRight" aria-description="Enter để mở, mũi tên trái/phải để chuyển cột"
+                 @ondragstart="() => _drag = t.Id" @ondragend="() => { _drag = null; _over = null; }"
+                 @onclick="() => OpenTask(t.Id)" @onkeydown="e => CardKey(e, t)">
+            <div class="kt">@Pri(t)<span>@t.Title</span></div>
+            <div class="kp">@pname@(t.Category != null ? " · " + t.Category : "")</div>
+            @if (t.Tags.Count > 0) { <div class="tags">@foreach (var x in t.Tags) { <span>@x</span> }</div> }
+            <div class="kf">
+                @if (t.Due != null) { <span class="@TaskRules.DueClass(t, today)">@TaskRules.DueText(t, today)</span> }
+                @if (cl.Count > 0) { <span>Checklist @cl.Count(c => c.D)/@cl.Count</span> }
+                <span>@Fmt.Num(h)@(t.EstHours > 0 ? " / " + Fmt.Num(t.EstHours.Value) : "") giờ</span>
+                <span class="av">@foreach (var a in t.Assignees) { @Avatar(a.EmployeeId) }</span>
+            </div>
+            @if (t.EstHours > 0)
+            {
+                <div class="kpb @(h > t.EstHours ? "hot" : "")"><i style="width:@(Math.Min(100, h / t.EstHours.Value * 100).ToString("0"))%"></i></div>
+            }
+        </article>
+    };
+
+    private async Task Drop(int stage)
+    {
+        var id = _drag;
+        _drag = null; _over = null;
+        if (id == null || _b!.Tasks.FirstOrDefault(t => t.Id == id) is not { } t || t.Stage == stage) return;
+        await MoveTo(t, stage);
+    }
+
+    private async Task MoveTo(TaskItem t, int stage)
+    {
+        string? msg = null;
+        await Run(async () => msg = await Tasks.SetStageAsync(t.Id, stage));
+        if (msg != null) Toaster?.Show(msg);
+    }
+
+    private async Task CardKey(KeyboardEventArgs e, TaskItem t)
+    {
+        if (e.Key == "Enter") { await OpenTask(t.Id); return; }
+        var d = e.Key == "ArrowRight" ? 1 : e.Key == "ArrowLeft" ? -1 : 0;
+        if (d == 0 || t.Stage + d is < 0 or > 3) return;
+        _focus = $".kc[data-t=\"{t.Id}\"]";
+        await MoveTo(t, t.Stage + d);
+    }
+
+    private async Task RowKey(KeyboardEventArgs e, TaskItem t)
+    {
+        if (e.Key == "Enter") await OpenTask(t.Id);
+    }
+
+    private Task SetStage(string id, ChangeEventArgs e) =>
+        int.TryParse(e.Value?.ToString(), out var s) && _b!.Tasks.FirstOrDefault(t => t.Id == id) is { } t ? MoveTo(t, s) : Task.CompletedTask;
+
+    private async Task QuickAdd(KeyboardEventArgs e, int stage)
+    {
+        if (e.Key != "Enter" || string.IsNullOrWhiteSpace(_qadd[stage])) return;
+        var title = _qadd[stage];
+        if (await Run(() => Tasks.QuickAddAsync(title, stage, _fp, _fw), "Đã thêm việc"))
+        {
+            _qadd[stage] = "";
+            _focus = $".qadd[data-q=\"{stage}\"]";
+        }
+    }
+
+    private async Task OpenTask(string? id)
+    {
+        Error = null;
+        _delAsk = false;
+        _cli = "";
+        var t = id == null ? null : _b!.Tasks.FirstOrDefault(x => x.Id == id);
+        if (id != null && t == null) return;
+        _f = t == null
+            ? new TaskForm
+            {
+                ProjectId = _fp != "" ? _fp : _b!.AllProjects.Where(p => p.Status != "done").OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).FirstOrDefault()?.Id ?? "",
+                Who = _fw != "" && _fw != "-" ? [_fw] : [],
+                Category = _b!.Categories.FirstOrDefault(),
+            }
+            : new TaskForm
+            {
+                Id = t.Id, Title = t.Title, ProjectId = t.ProjectId ?? "", Stage = t.Stage, Due = t.Due, Est = t.EstHours > 0 ? t.EstHours : null,
+                Category = t.Category, Priority = t.Priority ?? 0, Tags = string.Join(", ", t.Tags), Description = t.Description,
+                Checklist = TaskService.ReadChecklist(t.Checklist), Who = t.Assignees.Select(a => a.EmployeeId).ToList(),
+            };
+        await ShowDialog("tdlg");
+    }
+
+    private void ToggleWho(string id, ChangeEventArgs e)
+    {
+        _f.Who.Remove(id);
+        if (e.Value is true) _f.Who.Add(id);
+    }
+
+    private async Task ClAdd()
+    {
+        var v = _cli.Trim();
+        if (v != "") { _f.Checklist.Add(new ChecklistItem { X = v }); _cli = ""; }
+        await JS.InvokeVoidAsync("kd.focus", "#tcli");
+    }
+
+    private string LogText()
+    {
+        var l = _f.Id != null && _b != null && _b.Logged.TryGetValue(_f.Id, out var x) ? x : [];
+        if (l.Count == 0) return "Chưa có giờ chấm công gắn vào việc này. Chọn việc trên thẻ chấm công hoặc khi phân bổ giờ.";
+        return $"Đã ghi {Fmt.Num(l.Sum(y => y.Hours))} giờ chấm công: "
+               + string.Join(", ", l.GroupBy(y => y.EmpId).Select(g => $"{Access.Emp(g.Key)?.Name ?? g.Key} {Fmt.Num(g.Sum(y => y.Hours))}h")) + ".";
+    }
+
+    private async Task Save()
+    {
+        string? msg = null;
+        if (await Run(async () => msg = await Tasks.SaveAsync(_f)))
+        {
+            Toaster?.Show(msg!);
+            await CloseDialog("tdlg");
+        }
+    }
+
+    private async Task Delete()
+    {
+        if (!_delAsk) { _delAsk = true; return; }
+        if (await Run(() => Tasks.DeleteAsync(_f.Id!), "Đã xoá việc")) await CloseDialog("tdlg");
+    }
+}
