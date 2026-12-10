@@ -9,7 +9,14 @@ window.kd = {
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
+  focus: (sel) => document.querySelector(sel)?.focus(),
 };
+// Enter in an input with data-enter="<button id>" clicks that button instead of submitting the form.
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.matches?.('input[data-enter]')) { e.preventDefault(); document.getElementById(e.target.dataset.enter)?.click(); }
+});
+// Kanban cards: some browsers only start a drag when data is set.
+document.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.kc'); if (c) e.dataTransfer.setData('text/plain', c.dataset.t || ''); });
 (function tick() {
   const el = document.getElementById('clk');
   if (el) {

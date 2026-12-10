@@ -28,8 +28,8 @@
     </div>
 </SectionContent>
 
-<section class="band rack"><div class="wrap">
-    <div class="cards">
+<section class="band rack"><div class="wrap"><div class="rgrid @(_me == null ? "nocard" : "")">
+    <div class="cards" id="cards">
         @if (_me != null)
         {
             var r = _mine.Rec; var c = _mine.Calc;
@@ -55,6 +55,8 @@
                 <button type="button" @onclick="Punch" disabled="@(r?.CheckOut != null)">@(r?.CheckIn == null ? "Vào ca" : r.CheckOut == null ? "Ra ca" : "Đã ra ca")</button>
             </article>
         }
+    </div>
+    <ProjectDashboard />
     </div>
     @if (_team.Count > 1)
     {

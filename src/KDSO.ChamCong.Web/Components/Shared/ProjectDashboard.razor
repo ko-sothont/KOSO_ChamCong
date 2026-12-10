@@ -1,0 +1,130 @@
+@* Project dashboard on tab Chấm công (reference renderPDash), filtered by seeP. *@
+@inherits PageBase
+@inject ProjectService Proj
+
+<div class="pd" id="pdash">
+    @if (_d != null)
+    {
+        var title = "Dự án " + (_d.Full ? "của công ty" : "của tôi");
+        if (_d.Projects.Count == 0)
+        {
+            <div class="ovc"><h3>@title</h3><p class="sub" style="margin:0">
+                @if (_d.Full) { <text>Chưa có dự án nào. Thêm dự án, khách hàng và ngân sách giờ ở tab <a href="/du-an">Dự án</a>.</text> }
+                else { <text>Bạn chưa tham gia dự án nào.</text> }
+            </p></div>
+        }
+        else
+        {
+            var L = _d.Projects.Where(p => _pdf == "all" || p.Status == "active").ToList();
+            var CL = L.GroupBy(Client).Select(g => new Cl(g.Key, g.ToList(), g.Sum(Tot), g.Sum(Mon)))
+                .OrderByDescending(c => c.H).ThenBy(c => c.N, StringComparer.CurrentCulture).ToList();
+            for (var i = 0; i < CL.Count; i++) CL[i].Col = i < Cat.Length ? Cat[i] : Other;
+            var hot = L.Count(p => p.Budget > 0 && Tot(p) / p.Budget!.Value >= 0.9m);
+            var mx = Math.Max(1, CL.Select(c => c.H).DefaultIfEmpty(0).Max());
+            var mt = _d.Months.Select(m => CL.Select(c => (C: c, H: c.Ps.Sum(p => By(p.Id, m)))).ToList()).ToList();
+            var mmax = Math.Max(1, mt.Select(x => x.Sum(y => y.H)).DefaultIfEmpty(0).Max());
+            var month = Access.Clock.Today.Month;
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><h2 style="margin:0;font-size:24px">@title</h2>
+                <div class="seg" role="group" aria-label="Lọc dự án"><button type="button" class="@(_pdf == "active" ? "on" : "")" aria-pressed="@(_pdf == "active")" @onclick='() => _pdf = "active"'>Đang chạy</button><button type="button" class="@(_pdf == "all" ? "on" : "")" aria-pressed="@(_pdf == "all")" @onclick='() => _pdf = "all"'>Tất cả</button></div></div>
+            <div class="pdk">
+                <div class="hero"><b>@Cnt("active")</b><small>Dự án đang chạy</small></div>
+                <div><b>@Cnt("hold")</b><small>Tạm dừng</small></div>
+                <div><b>@Cnt("done")</b><small>Hoàn thành</small></div>
+                <div><b>@L.Select(Client).Distinct().Count()</b><small>Khách hàng</small></div>
+                <div><b>@Fmt.Num(L.Sum(Mon))</b><small>Giờ tháng @month</small></div>
+                <div class="@(hot > 0 ? "bad" : "")"><b>@hot</b><small>Sắp vượt ngân sách</small></div>
+            </div>
+            <div class="pd2">
+                <div class="ovc"><h3>Giờ theo khách hàng <small style="color:var(--mute);font-weight:500;font-size:13px">tổng tích luỹ, mỗi đoạn là một dự án</small></h3>
+                    @if (L.Count > 0)
+                    {
+                        <div class="hb">
+                            @foreach (var c in CL)
+                            {
+                                <div class="nm"><b>@c.N</b><small>@c.Ps.Count dự án@(_pdf == "all" ? $" · {c.Ps.Count(p => p.Status == "active")} đang chạy" : "")</small></div>
+                                <div class="tr">
+                                    @foreach (var p in c.Ps.OrderByDescending(Tot))
+                                    {
+                                        <i style="width:@Pct(Tot(p), mx);background:@c.Col" title="@c.N · @p.Id @p.Name: @Fmt.Num(Tot(p)) giờ (tháng này @Fmt.Num(Mon(p)))"></i>
+                                    }
+                                </div>
+                                <div class="v">@(Fmt.Num(c.H))h</div>
+                            }
+                        </div>
+                    }
+                    else { <p class="sub" style="margin:0">Không có dự án nào.</p> }
+                </div>
+                <div class="ovc"><h3>Giờ 6 tháng gần đây</h3>
+                    <div class="lgd">@foreach (var c in CL) { <span><i style="background:@c.Col"></i>@c.N</span> }</div>
+                    <div class="vb">
+                        @for (var i = 0; i < mt.Count; i++)
+                        {
+                            var x = mt[i]; var t = x.Sum(y => y.H); var m = _d.Months[i];
+                            <div class="vc">
+                                @foreach (var y in x.Where(y => y.H > 0))
+                                {
+                                    <i style="height:@Pct(y.H, mmax);background:@y.C.Col" title="Tháng @int.Parse(m[5..])/@m[..4] · @y.C.N: @Fmt.Num(y.H) giờ"></i>
+                                }
+                                @if (t > 0) { <span style="bottom:@Pct(t, mmax)">@Fmt.Num(t)</span> }
+                            </div>
+                        }
+                    </div>
+                    <div class="vbx">@foreach (var m in _d.Months) { <span>T@(int.Parse(m[5..]))@(m[5..] == "01" ? "/" + m[2..4] : "")</span> }</div>
+                </div>
+            </div>
+            <div class="ovc"><h3>Dự án theo khách hàng <a href="/du-an">Chi tiết dự án ›</a></h3>
+                @if (CL.Count == 0) { <p class="sub" style="margin:0">Không có dự án nào.</p> }
+                @foreach (var c in CL)
+                {
+                    <div class="pgrp"><h4><i style="background:@c.Col"></i>@c.N <small style="color:var(--mute);font-weight:500">· @c.Ps.Count dự án · @Fmt.Num(c.H) giờ</small></h4>
+                        @foreach (var p in c.Ps)
+                        {
+                            var u = Tot(p); var b = p.Budget ?? 0; var pc = b > 0 ? u / b * 100 : 0;
+                            var pms = p.Managers.Select(m => Access.Emp(m.EmployeeId)?.Name).Where(n => n != null).ToList();
+                            <div class="prow"><div><b>@p.Id</b> · @p.Name<br><small>@TaskRules.ProjectStatus[p.Status] · Nắm chính: @(pms.Count > 0 ? string.Join(", ", pms) : "chưa có")</small></div>
+                                <div>
+                                    @if (b > 0)
+                                    {
+                                        <div class="bar @(pc >= 90 ? "hot" : "")"><i style="width:@Pct(Math.Min(100, pc), 100)"></i></div>
+                                        <small>@Fmt.Num(u) / @Fmt.Num(b) giờ · @Math.Round(pc, MidpointRounding.AwayFromZero)%@if (pc >= 90) {<text> · </text><b style="color:var(--red)">sắp vượt ngân sách</b>}</small>
+                                    }
+                                    else { <small>@Fmt.Num(u) giờ · chưa đặt ngân sách</small> }
+                                </div>
+                                <div class="v" style="font:700 13px 'JetBrains Mono',monospace;text-align:right">@(Fmt.Num(Mon(p)))h<br><small style="font:12px 'Be Vietnam Pro'">tháng này</small></div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    private static readonly string[] Cat =
+        ["light-dark(#257de0,#338ced)", "light-dark(#f47230,#e76624)", "light-dark(#00b894,#00a888)", "light-dark(#f2a600,#d28e05)", "light-dark(#ee7fac,#e24d8b)", "light-dark(#008a17,#0aac23)"];
+    private const string Other = "light-dark(#9aa4ab,#5d666d)";
+
+    private ProjectDash? _d;
+    private string _pdf = "active";
+
+    private sealed class Cl(string n, List<Project> ps, decimal h, decimal m)
+    {
+        public string N { get; } = n;
+        public List<Project> Ps { get; } = ps;
+        public decimal H { get; } = h;
+        public decimal M { get; } = m;
+        public string Col { get; set; } = "";
+    }
+
+    protected override string[] WatchTables => ["projects", "time_allocations", "attendance", "tasks"];
+
+    protected override async Task ReloadAsync() => _d = await Proj.DashboardAsync();
+
+    private static string Client(Project p) => string.IsNullOrWhiteSpace(p.Client) ? "Chưa ghi khách hàng" : p.Client.Trim();
+    private decimal Tot(Project p) => _d!.Total.TryGetValue(p.Id, out var h) ? h : 0;
+    private decimal Mon(Project p) => _d!.Month.TryGetValue(p.Id, out var h) ? h : 0;
+    private decimal By(string id, string ym) => _d!.By.TryGetValue(id, out var m) && m.TryGetValue(ym, out var h) ? h : 0;
+    private int Cnt(string st) => _d!.Projects.Count(p => p.Status == st);
+    private static string Pct(decimal v, decimal max) => (v / max * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
+}

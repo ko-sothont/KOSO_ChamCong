@@ -93,6 +93,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
             if (now <= r.CheckIn) throw new InvalidOperationException("Giờ ra phải sau giờ vào");
             r.CheckOut = now;
             msg = $"Ra ca lúc {Fmt.Hm(now)}";
+            await AddDefaultAllocationAsync(r);
         }
         else throw new InvalidOperationException("Hôm nay bạn đã chấm vào và ra. Muốn đổi giờ hãy sửa ở Bảng công.");
         r.UpdatedAt = DateTimeOffset.UtcNow;
@@ -120,7 +121,8 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         access.Demand(empId != me, "Không chấm công hộ cho chính mình");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do chấm công hộ");
         if (day.Date > access.Clock.Today) throw new InvalidOperationException("Không chấm công cho ngày tương lai");
-        await SaveTimesAsync(empId, day.Date, @in, @out, reason.Trim(), "proxy");
+        var rec = await SaveTimesAsync(empId, day.Date, @in, @out, reason.Trim(), "proxy");
+        await AddDefaultAllocationAsync(rec);
         var who = access.Emp(me)?.Name ?? "Admin";
         FeedService.Notify(db, empId, me, "proxy", $"{who} đã chấm công hộ ngày {Fmt.Dmy(day)}: {Span(@in, @out)} · {reason.Trim()}");
         await db.SaveChangesAsync();
@@ -147,7 +149,29 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         notifier.Publish(new ChangeEvent("attendance", empId, day.Date));
     }
 
-    private async Task SaveTimesAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason, string kind)
+    /// <summary>
+    /// Reference punch / proxy: when a day gets its check-out and has no allocation yet, its worked hours go to the
+    /// employee's default work (defA). Caller saves.
+    /// </summary>
+    private async Task AddDefaultAllocationAsync(Attendance r)
+    {
+        if (r.CheckOut == null) return;
+        if (await db.TimeAllocations.AnyAsync(a => a.EmployeeId == r.EmployeeId && a.WorkDate == r.WorkDate)) return;
+        var ctx = await RuleContextAsync();
+        var ot = await db.OtRequests.AsNoTracking().FirstOrDefaultAsync(o => o.EmployeeId == r.EmployeeId && o.WorkDate == r.WorkDate);
+        var input = ToInput(r);
+        if (ot != null) { input.OtFrom = ot.FromTime; input.OtTo = ot.ToTime; input.OtRequestDate = ot.RequestedAt.Date; }
+        var h = AllocationRules.WorkedHours(input, r.WorkDate, ctx);
+        var e = access.Emp(r.EmployeeId);
+        if (h <= 0 || e == null) return;
+        var a = AllocationRules.Default(e, ctx.Settings.Categories, h);
+        a.Id = Guid.NewGuid();
+        a.WorkDate = r.WorkDate;
+        if (a.ProjectId != null && !await db.Projects.AnyAsync(p => p.Id == a.ProjectId)) a.ProjectId = null;
+        db.TimeAllocations.Add(a);
+    }
+
+    private async Task<Attendance> SaveTimesAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason, string kind)
     {
         Validate(@in, @out);
         var r = await db.Attendance.FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == day);
@@ -162,6 +186,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
             Id = Guid.NewGuid(), EmployeeId = empId, WorkDate = day, Kind = kind,
             FromText = from, ToText = Span(@in, @out), Reason = reason, ByEmp = access.MeEmp(), At = DateTimeOffset.UtcNow,
         });
+        return r;
     }
 
     public string OffWhy(string empId, DateTime d)
