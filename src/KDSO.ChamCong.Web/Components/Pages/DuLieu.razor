@@ -1,0 +1,77 @@
+@page "/du-lieu"
+@attribute [Authorize]
+@inherits PageBase
+@inject DataBrowserService Data
+
+<PageTitle>Dữ liệu · Chấm công</PageTitle>
+
+<section class="band"><div class="wrap">
+@if (!Access.IsAdmin())
+{
+    <p class="sub">Chỉ Admin mới thực hiện được thao tác này</p>
+}
+else
+{
+    <h2>Dữ liệu</h2>
+    <p class="sub">Xem trực tiếp các bảng trong cơ sở dữ liệu (chỉ xem, không sửa). Cột mật khẩu và mã bí mật được ẩn. Bấm tên bảng để xem dữ liệu.</p>
+    <div class="dbgrid">
+        <nav class="dbtabs" aria-label="Danh sách bảng">
+            @foreach (var t in _tables)
+            {
+                <button type="button" class="@(t.Name == _page?.Name ? "on" : "")" @onclick="() => Open(t.Name, 0)">
+                    <span>@t.Name</span><small>@t.Rows.ToString("N0")</small>
+                </button>
+            }
+        </nav>
+        <div>
+            @if (_page == null)
+            {
+                <p class="sub">Chọn một bảng ở bên trái.</p>
+            }
+            else
+            {
+                var pages = (int)Math.Max(1, (_page.Total + DataBrowserService.PageSize - 1) / DataBrowserService.PageSize);
+                <div class="mhead">
+                    <b>@_page.Name</b><span class="sub" style="margin:0">@_page.Total.ToString("N0") dòng · @_page.Columns.Count cột@(_page.HiddenColumns > 0 ? $" · ẩn {_page.HiddenColumns} cột bí mật" : "")</span>
+                    <span class="sp"></span>
+                    <button class="ghost" aria-label="Trang trước" disabled="@(_pageNo == 0)" @onclick="() => Open(_page.Name, _pageNo - 1)">‹</button>
+                    <span class="t">Trang @(_pageNo + 1)/@pages</span>
+                    <button class="ghost" aria-label="Trang sau" disabled="@(_pageNo + 1 >= pages)" @onclick="() => Open(_page.Name, _pageNo + 1)">›</button>
+                </div>
+                <div class="scroll dbw"><table class="dbt">
+                    <thead><tr>@foreach (var c in _page.Columns) { <th>@c</th> }</tr></thead>
+                    <tbody>
+                        @if (_page.Rows.Count == 0) { <tr><td colspan="@_page.Columns.Count" class="sub">Bảng chưa có dữ liệu.</td></tr> }
+                        @foreach (var r in _page.Rows)
+                        {
+                            <tr>@foreach (var v in r) { <td title="@v">@if (v == null) { <i class="nul">NULL</i> } else { @v }</td> }</tr>
+                        }
+                    </tbody>
+                </table></div>
+            }
+        </div>
+    </div>
+}
+</div></section>
+
+@code {
+    private IReadOnlyList<TableInfo> _tables = [];
+    private TablePage? _page;
+    private int _pageNo;
+
+    // Reload counts and the open table whenever data changes anywhere.
+    protected override string[] WatchTables => ["attendance", "ot_requests", "leave_requests", "notifications", "employees"];
+
+    protected override async Task ReloadAsync()
+    {
+        if (!Access.IsAdmin()) return;
+        _tables = await Data.TablesAsync();
+        if (_page != null) _page = await Data.PageAsync(_page.Name, _pageNo);
+    }
+
+    private Task Open(string table, int page) => Guard(async () =>
+    {
+        _pageNo = Math.Max(0, page);
+        _page = await Data.PageAsync(table, _pageNo);
+    });
+}

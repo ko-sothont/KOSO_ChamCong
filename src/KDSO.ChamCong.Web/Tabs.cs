@@ -21,6 +21,8 @@ public static class Tabs
             (new("to-chuc", "Tổ chức", "/to-chuc"), a.Full()),
             (new("nhan-vien", "Nhân viên", "/nhan-vien"), a.IsAdmin()),
             (new("cai-dat", "Cài đặt", "/cai-dat"), a.IsAdmin()),
+            // Not in the reference: read-only database viewer for Admin.
+            (new("du-lieu", "Dữ liệu", "/du-lieu"), a.IsAdmin()),
         };
         return all.Where(x => x.Show).Select(x => x.Tab).ToList();
     }

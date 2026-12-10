@@ -22,3 +22,15 @@
 .settxt{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink)}
 /* T2 month close: print the detailed sheet dialog (it sits inside the Blazor layout, not directly under body) */
 @media print{body>*:has(dialog.ts[open]){display:block!important}body:has(dialog.ts[open]) *{visibility:hidden}body:has(dialog.ts[open]) dialog.ts[open],body:has(dialog.ts[open]) dialog.ts[open] *{visibility:visible}body:has(dialog.ts[open]) dialog.ts[open]{position:absolute;left:0;top:0}}
+/* Dữ liệu (database viewer) */
+.dbgrid{display:grid;grid-template-columns:240px minmax(0,1fr);gap:18px;align-items:start}
+.dbtabs{display:grid;gap:4px;position:sticky;top:12px}
+.dbtabs button{display:flex;justify-content:space-between;gap:8px;min-height:34px;padding:6px 10px;border-radius:8px;background:var(--card);color:var(--ink);border:1px solid var(--line);font:inherit;font-size:14px;text-align:left;cursor:pointer}
+.dbtabs button small{color:var(--mute)}
+.dbtabs button.on{background:var(--ink);color:var(--card)}.dbtabs button.on small{color:inherit}
+.dbw{max-height:70vh;overflow:auto;border:1px solid var(--line);border-radius:10px}
+.dbt{border-collapse:collapse;font-size:13px;white-space:nowrap}
+.dbt th{position:sticky;top:0;background:var(--card);text-align:left;padding:6px 10px;border-bottom:1px solid var(--line)}
+.dbt td{padding:5px 10px;border-bottom:1px solid var(--line);max-width:320px;overflow:hidden;text-overflow:ellipsis}
+.dbt .nul{color:var(--mute);font-size:11px}
+@media (max-width:760px){.dbgrid{grid-template-columns:1fr}.dbtabs{position:static;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}}
