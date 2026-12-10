@@ -72,6 +72,8 @@ builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<OverviewService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<TaskService>();
+builder.Services.AddScoped<MonthCloseService>();
+builder.Services.AddHostedService<MonthCloseWorker>();
 
 var app = builder.Build();
 

@@ -20,3 +20,5 @@
 #blazor-error-ui .dismiss{cursor:pointer;position:absolute;right:16px;top:10px}
 /* T3 org & settings */
 .settxt{font:inherit;font-size:16px;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line);background:var(--card);color:var(--ink)}
+/* T2 month close: print the detailed sheet dialog (it sits inside the Blazor layout, not directly under body) */
+@media print{body>*:has(dialog.ts[open]){display:block!important}body:has(dialog.ts[open]) *{visibility:hidden}body:has(dialog.ts[open]) dialog.ts[open],body:has(dialog.ts[open]) dialog.ts[open] *{visibility:visible}body:has(dialog.ts[open]) dialog.ts[open]{position:absolute;left:0;top:0}}

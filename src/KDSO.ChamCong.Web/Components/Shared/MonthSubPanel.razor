@@ -1,0 +1,129 @@
+@* Month submission cards under Bảng công (reference renderSub). Presentational: the page loads data and runs actions. *@
+
+<div class="subw" style="@(All == null ? "grid-template-columns:minmax(0,720px)" : "")">
+    <div class="subc">
+        @if (My == null)
+        {
+            <h3>Bảng công tháng @Lbl của tôi</h3>
+            <p class="sub" style="margin:0">Tài khoản của bạn chưa liên kết với hồ sơ nhân viên nên chưa gửi được bảng công.</p>
+        }
+        else
+        {
+            var si = My.St;
+            var s = My.S;
+            var P = My.Pending;
+            var notRem = P.Count(x => x.RemindedAt == null);
+            var ph = P.Sum(x => x.Hours);
+            <h3>Bảng công tháng @Lbl của tôi <span class="sst @si.St">@MonthCloseRules.StateNames[si.St]</span></h3>
+            <div class="kv"><div><b>@Fmt.Num(s.Cong)</b><small>Công làm</small></div><div><b>@Fmt.Num(s.Paid)</b><small>Hưởng lương</small></div><div><b>@Fmt.Num(s.P)</b><small>Phép năm</small></div>
+                @if (s.Neg != 0) { <div><b style="color:#7b3fb0">−@Fmt.Num(s.Neg)</b><small>Giờ âm (nghỉ điều chỉnh)</small></div> }
+                <div><b>@Fmt.Num(s.OtAll)</b><small>OT đã duyệt (giờ)</small></div><div class="@(P.Count > 0 ? "warn" : "")"><b>@Fmt.Num(ph)</b><small>OT chờ duyệt (giờ)</small></div></div>
+            <div class="dl @(si.St == "open" && si.Left <= 1 ? "late" : "")">
+                @switch (si.St)
+                {
+                    case "reopen":
+                        <text>Đang mở cho sửa đến hết <b>@Fmt.LongDate(si.Dl)</b>@(si.Left >= 0 ? $", còn {si.Left} ngày" : ""). @(My.Sub is { Auto: false } r0 ? $"Bảng công đã gửi lúc {MonthCloseRules.Ft(r0.SubmittedAt)}." : "Bảng công đã được hệ thống tự gửi.")</text>
+                        break;
+                    case "sent":
+                        <text>Đã gửi lúc @Hm(My.Sub!.SubmittedAt) @Dm(My.Sub.SubmittedAt). Bảng công tháng này đã khoá; nếu cần sửa, Admin sẽ mở lại cho bạn.</text>
+                        break;
+                    case "auto":
+                        <text>Đã quá hạn @Fmt.Dm(si.Dl), hệ thống đã tự gửi bảng công. Bảng công tháng này đã khoá.</text>
+                        break;
+                    case "open":
+                        <text>Hạn gửi: hết ngày <b>@Fmt.LongDate(si.Dl)</b>@(si.Left >= 0 ? $", còn {si.Left} ngày" : ""). Sau hạn hệ thống tự gửi.</text>
+                        break;
+                    default:
+                        <text>Kỳ gửi từ @Fmt.Dm(si.From) đến hết @Fmt.Dm(si.Dl). Sau hạn hệ thống tự gửi.</text>
+                        break;
+                }
+            </div>
+            @if (si.St == "reopen" && My.Reopen != null)
+            {
+                <div class="dl late">Admin đã mở bảng công cho bạn sửa đến hết <b>@Fmt.Dm(My.Reopen.UntilDate)</b>. Lý do: @My.Reopen.Reason. Mỗi lần bạn sửa, bảng tổng tự cập nhật, không cần gửi lại. Sau hạn bảng công tự khoá.</div>
+            }
+            <div><button type="button" class="ghost" @onclick="() => OnSheet.InvokeAsync(My.Emp.Id)">Xem bảng công chi tiết</button></div>
+            @if (P.Count > 0)
+            {
+                <div style="font-weight:700">@P.Count lượt OT chưa được duyệt@(si.Locked ? "" : ": hãy nhắc người duyệt trước khi gửi")</div>
+                <div class="otp">
+                    @foreach (var x in P)
+                    {
+                        var today0 = x.RemindedAt is { } ra && ra.ToOffset(TimeSpan.FromHours(7)).Date == Today;
+                        <div class="otq"><span><b>@Fmt.Dm(x.Day)</b> · @Fmt.Num(x.Hours) giờ</span><small>@x.ApproverText@(x.RemindedAt is { } rr ? $" · Đã nhắc {Dm(rr)} {Hm(rr)}" : "")</small>
+                            <button type="button" class="@(x.RemindedAt != null ? "ghost" : "")" disabled="@(today0 || !x.CanRemind)" @onclick="() => OnRemind.InvokeAsync(x.Day)">@(today0 ? "Đã nhắc hôm nay" : x.RemindedAt != null ? "Nhắc lại" : "Nhắc duyệt")</button></div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div style="color:#1b7f3b;font-weight:600">Không có OT nào chờ duyệt.</div>
+            }
+            @if (si.St == "open")
+            {
+                <label class="subok"><input type="checkbox" @bind="_ck" /> Tôi đã kiểm tra, bảng công tháng @Lbl là đúng</label>
+                <button type="button" disabled="@(notRem > 0)" @onclick="() => OnSubmit.InvokeAsync(_ck)">@(notRem > 0 ? $"Hãy nhắc duyệt {notRem} lượt OT trước khi gửi" : $"Gửi bảng công tháng {Lbl}")</button>
+                @if (P.Count > 0 && notRem == 0)
+                {
+                    <p class="sub" style="margin:0;font-size:13.5px">OT chưa duyệt vẫn chờ người duyệt sau khi gửi; chỉ phần đã duyệt được tính lương.</p>
+                }
+            }
+        }
+    </div>
+    @if (All != null)
+    {
+        int Cnt(string k) => All.Count(r => r.St.St == k);
+        <div class="subc">
+            <h3>Tình trạng gửi bảng công tháng @Lbl</h3>
+            <div class="kv"><div><b>@Cnt("sent")</b><small>Đã gửi</small></div><div><b>@Cnt("auto")</b><small>Hệ thống tự gửi</small></div><div class="@(Cnt("open") > 0 ? "warn" : "")"><b>@(Cnt("open") + Cnt("early"))</b><small>Chưa gửi</small></div><div class="@(All.Any(r => r.PendCount > 0) ? "warn" : "")"><b>@All.Sum(r => r.PendCount)</b><small>Lượt OT chờ duyệt</small></div></div>
+            <div class="scroll"><table class="mini"><thead><tr><th>Nhân viên</th><th>Trạng thái</th><th>Gửi lúc</th><th>OT chờ duyệt</th><th>Hưởng lương</th></tr></thead><tbody>
+                @foreach (var r in All)
+                {
+                    var si = r.St;
+                    <tr><td><button type="button" class="lnk" @onclick="() => OnSheet.InvokeAsync(r.Emp.Id)">@r.Emp.Name</button></td>
+                        <td style="text-align:left"><span class="sst @si.St">@MonthCloseRules.StateNames[si.St]</span>
+                            @if (si.St == "reopen")
+                            {
+                                @(" ")<small style="color:var(--amber)">đến hết @Fmt.Dm(si.Dl)</small>@(" ")<button type="button" class="ghost" style="min-height:28px;padding:0 8px;font-size:12px" @onclick="() => OnRoClose.InvokeAsync(r.Emp.Id)">Đóng ngay</button>
+                            }
+                            @if (si.Locked)
+                            {
+                                @(" ")<button type="button" class="ghost" style="min-height:28px;padding:0 8px;font-size:12px" @onclick="() => OnReopen.InvokeAsync(r.Emp.Id)">Mở lại cho sửa</button>
+                            }
+                        </td>
+                        <td>@(r.Sub is { Auto: false } sb ? $"{Dm(sb.SubmittedAt)} {Hm(sb.SubmittedAt)}" : si.St == "auto" ? Fmt.Dm(si.Dl.AddDays(1)) : "–")</td>
+                        <td>@if (r.PendCount > 0) { <b style="color:var(--amber)">@r.PendCount lượt · @(Fmt.Num(r.PendHours))h</b> } else { <text>–</text> }</td>
+                        <td>@Fmt.Num(r.Paid)</td></tr>
+                }
+            </tbody></table></div>
+            <p class="sub" style="margin:0;font-size:13.5px">Tháng đã gửi bị khoá với nhân viên; Admin vẫn sửa được từng ô công. Bấm "Mở lại cho sửa" để nhân viên tự sửa và gửi lại.</p>
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Ym { get; set; } = "";
+    [Parameter] public DateTime Today { get; set; }
+    [Parameter] public MySubView? My { get; set; }
+    /// <summary>Admin only; null hides the right card.</summary>
+    [Parameter] public IReadOnlyList<SubRow>? All { get; set; }
+    [Parameter] public EventCallback<bool> OnSubmit { get; set; }
+    [Parameter] public EventCallback<DateTime> OnRemind { get; set; }
+    [Parameter] public EventCallback<string> OnSheet { get; set; }
+    [Parameter] public EventCallback<string> OnReopen { get; set; }
+    [Parameter] public EventCallback<string> OnRoClose { get; set; }
+
+    private bool _ck;
+    private string _ym = "";
+
+    private string Lbl => Ym.Length == 7 ? $"{int.Parse(Ym[5..7])}/{Ym[..4]}" : "";
+
+    protected override void OnParametersSet()
+    {
+        if (_ym != Ym) { _ym = Ym; _ck = false; }
+    }
+
+    private static DateTimeOffset Ict(DateTimeOffset t) => t.ToOffset(TimeSpan.FromHours(7));
+    private static string Hm(DateTimeOffset t) => Ict(t).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+    private static string Dm(DateTimeOffset t) => Ict(t).ToString("dd/MM", System.Globalization.CultureInfo.InvariantCulture);
+}
