@@ -47,6 +47,18 @@ public static class DemoSeed
                 e.AuthUserId = u.Id;
                 await db.SaveChangesAsync();
             }
+
+            // Demo accounts stay usable: one that lost its password (e.g. "Đặt lại mật khẩu" was pressed)
+            // gets the demo password back on the next start. Only the fixed demo emails, Development only.
+            var acc = await users.FindByEmailAsync(EmailOf(p.Id));
+            if (acc != null && !await users.HasPasswordAsync(acc))
+            {
+                var r = await users.AddPasswordAsync(acc, password);
+                if (!r.Succeeded) throw new InvalidOperationException(string.Join("; ", r.Errors.Select(x => x.Description)));
+                acc.ActivationCodeHash = null;
+                acc.ActivationExpires = null;
+                await users.UpdateAsync(acc);
+            }
         }
 
         if (!await db.Projects.AnyAsync(x => x.Id == "DA001"))
