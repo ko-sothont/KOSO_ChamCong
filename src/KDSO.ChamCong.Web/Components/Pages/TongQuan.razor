@@ -1,4 +1,190 @@
 @page "/tong-quan"
 @attribute [Authorize]
+@inherits PageBase
+@inject OverviewService Ov
+@inject AttendanceService Att
+@inject NavigationManager Nav
+
 <PageTitle>Tổng quan · Chấm công</PageTitle>
-<Later Title="Tổng quan" Sub="Tình hình công, đơn chờ duyệt và việc cần làm của bạn." />
+
+<section class="band" id="tong-quan"><div class="wrap"><div id="ov">
+@if (!Loaded) { }
+else if (_o == null)
+{
+    <div class="empty">Tài khoản của bạn chưa liên kết với hồ sơ nhân viên.</div>
+}
+else
+{
+    var o = _o; var s = o.Month; var r = o.TodayRec; var c = o.TodayCalc; var sh = o.TodayShift;
+    <h2>@Greeting(), @FirstName(o.Me.Name)</h2>
+    <p class="sub">@Fmt.LongDate(o.Today) · Tình hình tháng @o.Today.Month/@o.Today.Year của bạn, tính đến hôm nay.</p>
+    @if (o.Kpi is { } kk)
+    {
+        <div class="ovk" style="margin-bottom:16px" aria-label="@(o.KpiIsCompany ? "Hôm nay toàn công ty" : "Hôm nay của nhóm")">
+            <div><b>@kk.In</b><small>Có mặt</small></div>
+            <div class="@(kk.Late > 0 ? "bad" : "")"><b>@kk.Late</b><small>Đi muộn</small></div>
+            <div><b>@kk.NotYet</b><small>Chưa chấm</small></div>
+            <div class="warn"><b>@kk.Off</b><small>Nghỉ</small></div>
+        </div>
+    }
+    <div class="ovk" style="margin-bottom:16px">
+        <div><b>@Fmt.Num(s.Cong)<small style="font-size:15px"> / @Fmt.Num(o.StdDays)</small></b><small>Công làm / công chuẩn</small></div>
+        <div><b>@Fmt.Num(s.Mins / 60m)</b><small>Giờ làm (giờ)</small></div>
+        <div class="@(s.Late > 0 ? "bad" : "")"><b>@s.Late</b><small>Lần đi muộn</small></div>
+        @if (s.Neg > 0) { <div class="bad"><b>−@Fmt.Num(s.Neg)</b><small>Giờ âm tháng này</small></div> }
+        <div class="@(o.LeaveLeft <= 1 ? "warn" : "")"><b>@Fmt.Num(o.LeaveLeft)</b><small>Phép năm còn (ngày)</small></div>
+        <div class="ok"><b>@Fmt.Num(s.OtAll)</b><small>OT đã duyệt (giờ)</small></div>
+        <div class="@(o.OtWaitCount > 0 ? "warn" : "")"><b>@Fmt.Num(o.OtWaitHours)</b><small>OT chờ duyệt (giờ)</small></div>
+    </div>
+    <div class="ov">
+        <div class="ovc w4"><h3>Hôm nay <a href="/">Chấm công ›</a></h3>
+            <div class="ovt">
+                <div><small style="color:var(--mute)">Vào</small><div class="t big @(r?.CheckIn != null ? "" : "no")" style="@(c?.Late > 0 ? "color:var(--red)" : "")">@(r?.CheckIn != null ? Fmt.Hm(r.CheckIn) : "--:--")</div></div>
+                <div><small style="color:var(--mute)">Ra</small><div class="t big @(r?.CheckOut != null ? "" : "no")">@(r?.CheckOut != null ? Fmt.Hm(r.CheckOut) : "--:--")</div></div>
+            </div>
+            <div style="font-weight:600">@StatusText(o)</div>
+            @if (sh != null)
+            {
+                <small style="color:var(--mute)">Ca @Fmt.Hm(o.Ctx.Settings.WorkStart)–@Fmt.Hm(sh.Weight == 1 ? o.Ctx.Settings.WorkEnd : o.Ctx.Settings.LunchStart) · Đang làm: @WorkName(o.Me.DefaultWork)</small>
+            }
+            @if (PunchText(o) is { Length: > 0 } btn) { <button type="button" @onclick="Punch">@btn</button> }
+        </div>
+        <div class="ovc w8"><h3>Việc cần làm</h3>
+            @if (o.Todo.Count > 0)
+            {
+                <div class="nl">
+                    @foreach (var t in o.Todo)
+                    {
+                        <div class="nt un"><span><b>@t.Bold</b>@t.Rest</span><small><a href="@t.Href">@t.LinkText</a></small></div>
+                    }
+                </div>
+            }
+            else { <div style="color:#1b7f3b;font-weight:600">Không có việc gì cần xử lý. Mọi thứ đã ổn.</div> }
+        </div>
+        <div class="ovc w8"><h3>Tuần này <a href="/bang-cong">Bảng công ›</a></h3>
+            <div class="wk">
+                @foreach (var d in o.Week)
+                {
+                    var k = d.Calc;
+                    <button type="button" class="@WkClass(d, o.Today)" @onclick='() => Nav.NavigateTo("/bang-cong")'>
+                        <span>@Fmt.Wd[(int)d.Day.DayOfWeek] @d.Day.Day</span>
+                        <b>@(k != null ? (k.St != "" || k.Open || k.Cls == "o" || k.Mins == 0 ? k.Sym : Fmt.Num(k.Mins / 60m)) : d.Missing ? "·" : "–")</b>
+                    </button>
+                }
+            </div>
+            <small style="color:var(--mute)">Số giờ công mỗi ngày, làm tròn xuống 30 phút. Bấm vào một ngày để xem chi tiết.</small>
+        </div>
+        <div class="ovc w4"><h3>Bảng công tháng <span class="sst @o.Sub.State">@OverviewService.SubStates[o.Sub.State]</span></h3>
+            <div style="font-size:14.5px">
+                @switch (o.Sub.State)
+                {
+                    case "sent": <text>Đã gửi, bảng công đã khoá.</text> break;
+                    case "auto": <text>Hệ thống đã tự gửi.</text> break;
+                    case "open": <text>Hạn gửi: hết <b>@Fmt.Dm(o.Sub.Deadline)</b>@(o.Sub.Left >= 0 ? $", còn {o.Sub.Left} ngày" : "").</text> break;
+                    default: <text>Kỳ gửi từ @Fmt.Dm(o.Sub.From) đến hết @Fmt.Dm(o.Sub.Deadline).</text> break;
+                }
+            </div>
+            <a href="/bang-cong" style="font-size:14px;color:var(--blue);font-weight:600">Mở bảng công của tôi ›</a>
+        </div>
+        <div class="ovc"><h3>Việc của tôi <a href="/cong-viec">Tất cả ›</a></h3>
+            <div class="ovk">
+                <div><b>@o.OpenTasks.Count</b><small>Đang mở</small></div>
+                <div class="@(o.TasksOverdue > 0 ? "bad" : "")"><b>@o.TasksOverdue</b><small>Quá hạn</small></div>
+                <div><b>@o.TasksSoon</b><small>Đến hạn 3 ngày</small></div>
+            </div>
+            <div class="ovl">
+                @foreach (var t in o.OpenTasks.Take(5))
+                {
+                    var late = t.Due != null && t.Due < o.Today;
+                    <button type="button" @onclick='() => Nav.NavigateTo("/cong-viec")'>
+                        <span>@if (t.Priority > 0) {<span class="star on">@(t.Priority > 1 ? "★★" : "★")</span> } @t.Title <small>· @(t.ProjectId ?? "Nội bộ") · @OverviewService.Stages[Math.Clamp(t.Stage, 0, 3)]</small></span>
+                        <small class="@(late ? "late" : "")">@(t.Due != null ? Fmt.Dm(t.Due.Value) : "")</small>
+                    </button>
+                }
+                @if (o.OpenTasks.Count == 0) { <p class="sub" style="margin:0">Chưa có việc nào được giao cho bạn.</p> }
+            </div>
+        </div>
+        <div class="ovc"><h3>Dự án đang tham gia <a href="/du-an">Dự án ›</a></h3>
+            <div class="ovl">
+                @foreach (var p in o.Projects)
+                {
+                    var bd = p.Project.Budget ?? 0; var pc = bd > 0 ? p.Total / bd * 100 : 0;
+                    <div class="ovp" style="--pc:@Ui.Pcol(p.Project.Id)">
+                        <div style="display:flex;justify-content:space-between;gap:8px"><b>@p.Project.Id · @p.Project.Name</b><span class="chip">@OverviewService.ProjectStates.GetValueOrDefault(p.Project.Status, p.Project.Status)</span></div>
+                        <small>Bạn: <b style="color:var(--ink)">@Fmt.Num(p.MineMonth) giờ</b> tháng này · @Fmt.Num(p.MineTotal) giờ tổng@if (p.IAmPm) {<text> · </text><b style="color:var(--ink)">Bạn là người nắm chính</b>} else {<text> · Nắm chính: @(p.PmNames.Count > 0 ? string.Join(", ", p.PmNames) : "chưa có")</text>}</small>
+                        @if (bd > 0)
+                        {
+                            <div class="bar @(pc > 90 ? "hot" : "")"><i style="width:@(Math.Min(100, pc).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture))%"></i></div>
+                            <small>Dự án đã dùng @Fmt.Num(p.Total) / @Fmt.Num(bd) giờ ngân sách</small>
+                        }
+                    </div>
+                }
+                @if (o.Projects.Count == 0) { <p class="sub" style="margin:0">Bạn chưa tham gia dự án nào.</p> }
+            </div>
+        </div>
+        <div class="ovc w12"><h3>Đơn của tôi gần đây <span style="display:flex;gap:14px"><a href="/nghi-phep">Tạo đơn nghỉ ›</a><a href="/tang-ca">Tăng ca ›</a></span></h3>
+            <div class="ovl">
+                @foreach (var x in o.Recent)
+                {
+                    var parts = x.Text.Split('|', 2);
+                    <div><span><b>@parts[0]</b> @(parts.Length > 1 ? (parts[0] == "OT" ? "" : "· ") + parts[1] : "")</span><span class="chip @x.ChipClass">@x.Chip</span></div>
+                }
+                @if (o.Recent.Count == 0) { <p class="sub" style="margin:0">Bạn chưa có đơn nghỉ hay lệnh OT nào.</p> }
+            </div>
+        </div>
+    </div>
+}
+</div></div></section>
+
+@code {
+    private Overview? _o;
+
+    protected override string[] WatchTables => ["attendance", "ot_requests", "leave_requests", "notifications", "employees", "tasks", "projects", "time_allocations", "month_submissions", "month_reopens"];
+
+    protected override async Task ReloadAsync() => _o = await Ov.GetAsync();
+
+    private string Greeting()
+    {
+        var h = Access.Clock.Now.Hour;
+        return h < 11 ? "Chào buổi sáng" : h < 14 ? "Chào buổi trưa" : h < 18 ? "Chào buổi chiều" : "Chào buổi tối";
+    }
+
+    private static string WkClass(WeekDay d, DateTime today) =>
+        $"{d.Calc?.Cls}{(d.Day == today ? " now" : "")}{(d.HasShift ? "" : " off")}".Trim();
+
+    private static string FirstName(string name) => name.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault() ?? name;
+
+    private static string StatusText(Overview o)
+    {
+        var r = o.TodayRec; var c = o.TodayCalc;
+        if (!string.IsNullOrEmpty(r?.Status) && r.CheckIn == null)
+            return (o.Ctx.LeaveTypeOf(r.Status)?.Name ?? (r.Status == "L" ? "Nghỉ lễ" : r.Status == "V" ? "Vắng không phép" : r.Status))
+                   + (r.LeavePart is "am" or "pm" or "half" ? " ½ ngày" : "");
+        if (r?.CheckIn != null && r.CheckOut == null) return c?.Late > 0 ? $"Đang làm · vào muộn {c.Late} phút" : "Đang làm";
+        if (r?.CheckOut != null) return "Đã ra ca";
+        return o.TodayShift != null ? "Chưa chấm công vào" : "Hôm nay là ngày nghỉ";
+    }
+
+    private static string PunchText(Overview o)
+    {
+        var r = o.TodayRec;
+        if (r?.CheckIn != null && r.CheckOut == null) return "Ra ca";
+        var half = r?.LeavePart is "am" or "pm" or "half";
+        if (r?.CheckIn == null && o.TodayShift != null && !(!string.IsNullOrEmpty(r?.Status) && !half && r!.Status != "CT")) return "Vào ca";
+        return "";
+    }
+
+    private static string WorkName(string? w)
+    {
+        if (string.IsNullOrEmpty(w) || w.Length < 2) return "Nội bộ";
+        var v = w.Length > 2 ? w[2..] : "";
+        return v == "" ? "Nội bộ" : v;
+    }
+
+    private async Task Punch()
+    {
+        string? msg = null;
+        await Run(async () => msg = await Att.PunchAsync());
+        if (msg != null) Toaster?.Show(msg);
+    }
+}

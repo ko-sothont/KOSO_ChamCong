@@ -1,0 +1,202 @@
+using System.Security.Claims;
+using System.Text.Json;
+using KDSO.ChamCong.Core.Entities;
+using KDSO.ChamCong.Data;
+using KDSO.ChamCong.Data.Seed;
+using KDSO.ChamCong.Data.Services;
+using KDSO.ChamCong.Web;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
+
+namespace KDSO.ChamCong.Tests.Services;
+
+/// <summary>Throwaway LocalDB database with a small company: Admin, Việt (general manager), B (PM) with A and C.</summary>
+public sealed class OrgDbFixture : IAsyncLifetime
+{
+    public string Cs { get; } =
+        $"Server=(localdb)\\MSSQLLocalDB;Database=KdsoTest_Org_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
+
+    public AppDbContext NewDb() => new(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(Cs).Options);
+
+    public async Task InitializeAsync()
+    {
+        await using var db = NewDb();
+        await db.Database.MigrateAsync();
+        await DefaultSeed.EnsureAsync(db, null);
+        var i = 0;
+        Employee E(string id, string name, string? mgr, bool admin = false, bool gm = false, bool pm = false) => new()
+        {
+            Id = id, Name = name, Email = id.ToLowerInvariant() + "@test.local", ManagerId = mgr, IsAdmin = admin, IsGm = gm, IsPm = pm,
+            Sort = ++i, JoinDate = new DateTime(2025, 1, 1),
+        };
+        db.Employees.AddRange(
+            E("NV001", "Quản trị", null, admin: true),
+            E("VIET", "Trần Việt", null, gm: true),
+            E("NVB", "Lê Văn B", null, pm: true),
+            E("NVA", "Nguyễn Văn A", "NVB"),
+            E("NVC", "Phạm Thị C", "NVB"));
+        await db.SaveChangesAsync();
+        db.Attendance.Add(new Attendance { EmployeeId = "NVA", WorkDate = new DateTime(2026, 12, 1), CheckIn = new(8, 0, 0), CheckOut = new(17, 30, 0) });
+        db.Attendance.Add(new Attendance { EmployeeId = "NVC", WorkDate = new DateTime(2026, 12, 1), CheckIn = new(8, 0, 0), CheckOut = new(17, 30, 0) });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await using var db = NewDb();
+        await db.Database.EnsureDeletedAsync();
+    }
+}
+
+public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixture>
+{
+    private sealed class User(string email) : IUserContext
+    {
+        public Task<ClaimsPrincipal> GetUserAsync() => Task.FromResult(new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Email, email), new Claim(ClaimTypes.Name, email)], "test")));
+    }
+
+    private sealed record Ctx(AccessService Access, EmployeeService Emps, SettingsService Settings, AttendanceService Att);
+
+    private Ctx As(string empId)
+    {
+        var clock = new VnClock(new FakeTimeProvider(new DateTimeOffset(2026, 12, 10, 3, 0, 0, TimeSpan.Zero)));
+        var access = new AccessService(fx.NewDb(), new User(empId.ToLowerInvariant() + "@test.local"), clock);
+        var notifier = new ChangeNotifier();
+        return new Ctx(access, new EmployeeService(fx.NewDb(), access, notifier), new SettingsService(fx.NewDb(), access, notifier),
+            new AttendanceService(fx.NewDb(), access, notifier));
+    }
+
+    private static readonly string[] AllIds = ["NV001", "VIET", "NVB", "NVA", "NVC"];
+
+    [Fact]
+    public async Task C3_general_manager_sees_everyone_and_full_tabs()
+    {
+        var v = As("VIET");
+        await v.Access.LoadAsync();
+        Assert.True(v.Access.IsSenior());
+        Assert.True(v.Access.Full());
+        Assert.False(v.Access.IsAdmin());
+        Assert.Equal(AllIds.Order(), v.Access.VisibleEmployees().Select(e => e.Id).Order());
+        Assert.All(AllIds, id => Assert.True(v.Access.CanViewEmp(id)));
+
+        var tabs = Tabs.Visible(v.Access).Select(t => t.Slug).ToList();
+        Assert.Equal(["tong-quan", "hom-nay", "cong-viec", "bang-cong", "nghi-phep", "tang-ca", "du-an", "to-chuc"], tabs);
+
+        var grid = await v.Att.GetMonthAsync("2026-12");
+        Assert.Equal(AllIds.Order(), grid.Rows.Select(r => r.Emp.Id).Order());
+        Assert.Equal(5, (await v.Emps.OrgAsync()).Count);
+    }
+
+    [Fact]
+    public async Task Staff_sees_only_self_and_no_org_tab()
+    {
+        var a = As("NVA");
+        await a.Access.LoadAsync();
+        Assert.False(a.Access.Full());
+        Assert.Equal(["NVA"], a.Access.VisibleEmployees().Select(e => e.Id));
+        Assert.DoesNotContain("to-chuc", Tabs.Visible(a.Access).Select(t => t.Slug));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => a.Emps.OrgAsync());
+    }
+
+    [Theory]
+    [InlineData("VIET")]
+    [InlineData("NVB")]
+    [InlineData("NVA")]
+    public async Task Settings_and_org_changes_are_refused_for_non_admins(string who)
+    {
+        var x = As(who);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Settings.GetAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Settings.SaveAsync(new SettingsForm { Grace = 99 }));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Settings.AddLeaveTypeAsync("Nghỉ thử", null, true, false, null, false));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Settings.DeleteLeaveTypeAsync("X"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Settings.ExportJsonAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Emps.MoveAsync("NVC", EmployeeService.ToNone));
+        await using var db = fx.NewDb();
+        Assert.NotEqual(99, (await db.CompanySettings.FirstAsync()).GraceMin);
+        Assert.Equal("NVB", (await db.Employees.FindAsync("NVC"))!.ManagerId);
+    }
+
+    [Fact]
+    public async Task Admin_saves_settings_with_reference_clamping()
+    {
+        var adm = As("NV001");
+        var f = SettingsForm.From(await adm.Settings.GetAsync());
+        f.Grace = -3; f.OtReqDay = 10; f.OtCloseDay = 4; f.Sat = "sang";
+        f.Holidays = "30/04/2027\n2027-05-01, rác; 1/9/2027\n30/04/2027";
+        f.JobTitles = "  \n";
+        await adm.Settings.SaveAsync(f);
+        await using var db = fx.NewDb();
+        var s = await db.CompanySettings.FirstAsync();
+        Assert.Equal(0, s.GraceMin);
+        Assert.Equal(10, s.OtReqDay);
+        Assert.Equal(10, s.OtCloseDay); // close day never before request day
+        Assert.Equal("sang", s.SaturdayMode);
+        Assert.Equal([new DateTime(2027, 4, 30), new DateTime(2027, 5, 1), new DateTime(2027, 9, 1)], s.Holidays);
+        Assert.Equal(DefaultSeed.DefaultJobTitles, s.JobTitles); // empty list keeps the old one
+    }
+
+    [Fact]
+    public async Task Admin_leave_type_catalog_rules()
+    {
+        var adm = As("NV001");
+        Assert.Equal("Đã thêm loại nghỉ Nghỉ cưới con", await adm.Settings.AddLeaveTypeAsync("Nghỉ cưới con", null, true, false, 1, false));
+        var t = (await adm.Settings.LeaveTypesAsync()).Single(x => x.Name == "Nghỉ cưới con");
+        Assert.Equal("T1", t.Code);
+        Assert.Equal("CC", t.Symbol);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Settings.AddLeaveTypeAsync("nghỉ cưới con", null, true, false, null, false));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Settings.AddLeaveTypeAsync("Khác nữa", "P", true, false, null, false));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Settings.DeleteLeaveTypeAsync("P"));
+        Assert.Equal("Đã xoá loại nghỉ Nghỉ cưới con", await adm.Settings.DeleteLeaveTypeAsync("T1"));
+    }
+
+    [Fact]
+    public async Task Admin_moves_in_org_chart_with_history_and_no_cycles()
+    {
+        var adm = As("NV001");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.MoveAsync("NVB", "NVA")); // A is under B
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.MoveAsync("NVA", "NVA"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.MoveAsync("NVA", "NVB")); // already there
+        try
+        {
+            var msg = await adm.Emps.MoveAsync("NVC", "NVA");
+            Assert.Equal("Phạm Thị C → báo cáo cho Nguyễn Văn A. Quyền duyệt đã cập nhật theo sơ đồ", msg);
+            await using var db = fx.NewDb();
+            Assert.Equal("NVA", (await db.Employees.FindAsync("NVC"))!.ManagerId);
+            var h = await db.EmployeeHistory.Where(x => x.EmployeeId == "NVC" && x.Action == "org").OrderByDescending(x => x.At).FirstAsync();
+            Assert.Equal(["Quản lý trực tiếp", "NVB", "NVA"], JsonSerializer.Deserialize<string[][]>(h.Changes)![0]);
+        }
+        finally { await adm.Emps.MoveAsync("NVC", "NVB"); }
+    }
+
+    [Fact]
+    public async Task Admin_moves_to_pm_level_and_general_manager_band()
+    {
+        var adm = As("NV001");
+        try
+        {
+            Assert.Equal("Phạm Thị C → cấp PM. Quyền duyệt đã cập nhật theo sơ đồ", await adm.Emps.MoveAsync("NVC", EmployeeService.ToPm));
+            await using (var db = fx.NewDb())
+            {
+                var c = (await db.Employees.FindAsync("NVC"))!;
+                Assert.Null(c.ManagerId); Assert.True(c.IsPm); Assert.False(c.IsGm);
+            }
+            await adm.Emps.MoveAsync("NVC", EmployeeService.ToGm);
+            await adm.Access.LoadAsync(force: true);
+            Assert.Contains("NVC", adm.Access.Seniors());
+        }
+        finally { await adm.Emps.MoveAsync("NVC", "NVB"); }
+    }
+
+    [Fact]
+    public async Task Admin_exports_every_table_without_identity_data()
+    {
+        var json = await As("NV001").Settings.ExportJsonAsync();
+        using var doc = JsonDocument.Parse(json);
+        var tables = doc.RootElement.GetProperty("tables");
+        foreach (var t in AppDbContext.ErdTables) Assert.True(tables.TryGetProperty(t, out _), t);
+        Assert.Equal(5, tables.GetProperty("employees").GetArrayLength());
+        Assert.Equal("08:00", tables.GetProperty("attendance")[0].GetProperty("check_in").GetString());
+        Assert.DoesNotContain("PasswordHash", json);
+    }
+}

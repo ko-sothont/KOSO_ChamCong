@@ -1,4 +1,153 @@
 @page "/to-chuc"
 @attribute [Authorize]
+@inherits PageBase
+@inject EmployeeService Emps
+
 <PageTitle>Tổ chức · Chấm công</PageTitle>
-<Later Title="Sơ đồ tổ chức" Sub="Kéo thả để đổi quản lý trực tiếp." />
+
+<section class="band" id="to-chuc"><div class="wrap">
+@if (!Loaded) { }
+else if (!Access.Full())
+{
+    <p class="sub">Bạn không có quyền thực hiện thao tác này</p>
+}
+else
+{
+    <h2>Sơ đồ tổ chức</h2>
+    <p class="sub" id="orgsub">Sơ đồ dạng cây: mỗi người nằm dưới quản lý của mình, bấm "Thu gọn" để ẩn nhánh. <b>Admin kéo một thẻ thả lên thẻ người khác</b> để đặt người đó làm quản lý; thả vào khung Quản lý chung, khung Cấp PM hoặc khung Chưa xếp để chuyển cấp. Thứ bậc quyền: Admin › Quản lý chung (hàng trên cùng, duyệt toàn công ty) › PM (hàng thứ hai, duyệt cho cả nhóm của mình) › trưởng nhóm bên dưới (duyệt cho nhóm nhỏ của mình). Người chưa xếp vào sơ đồ không có quyền duyệt.</p>
+    <div class="org" id="org">
+        <div class="treewrap"><div class="tin">
+            <div class="@Band("oband gmb", EmployeeService.ToGm)" @ondragenter="() => Over(EmployeeService.ToGm, null)" @ondragover:preventDefault @ondrop="() => Drop(EmployeeService.ToGm)">
+                <div class="blbl">Quản lý chung · duyệt toàn công ty, chỉ sau Admin</div>
+                <div class="bcards">
+                    @foreach (var e in Gm()) { @Card(e) }
+                    @if (!Gm().Any()) { <p class="sub">Kéo thẻ vào đây.</p> }
+                </div>
+            </div>
+            <div class="vl"></div>
+            <div class="@Band("oband pmb", EmployeeService.ToPm)" @ondragenter="() => Over(EmployeeService.ToPm, null)" @ondragover:preventDefault @ondrop="() => Drop(EmployeeService.ToPm)">
+                <div class="blbl">Cấp PM · Quản lý chung duyệt chung cho cấp PM, mỗi PM duyệt cho nhóm của mình@(Pm().Any() ? "" : " · kéo thẻ vào đây để thêm PM")</div>
+            </div>
+            @if (Pm().Any())
+            {
+                <div class="tree"><ul>@foreach (var e in Pm()) { @Li(e) }</ul></div>
+            }
+        </div></div>
+        <div class="@Band("oband unb", EmployeeService.ToNone)" @ondragenter="() => Over(EmployeeService.ToNone, null)" @ondragover:preventDefault @ondrop="() => Drop(EmployeeService.ToNone)">
+            <div class="blbl">Chưa xếp vào sơ đồ · không có quyền duyệt</div>
+            <div class="bcards">
+                @foreach (var e in Un()) { @Card(e) }
+                @if (!Un().Any()) { <p class="sub">Không có ai. Kéo thẻ vào đây để gỡ khỏi sơ đồ.</p> }
+            </div>
+        </div>
+    </div>
+    @if (_hint != null) { <div class="drophint" role="status">@_hint</div> }
+}
+</div></section>
+
+@code {
+    private List<Employee> _emps = [];
+    private readonly HashSet<string> _col = [];
+    private string? _did;
+    private string? _over;
+    private string? _overCard;
+    private bool _overOk;
+    private string? _hint;
+
+    protected override string[] WatchTables => ["employees"];
+
+    protected override async Task ReloadAsync()
+    {
+        if (!Access.Full()) { _emps = []; return; }
+        _emps = (await Emps.OrgAsync()).ToList();
+        // Reference renderOrg: a manager that no longer exists counts as no manager.
+        foreach (var e in _emps.Where(e => !Access.IsLeft(e.Id)))
+            if (e.ManagerId != null && _emps.All(x => x.Id != e.ManagerId)) e.ManagerId = null;
+    }
+
+    private Employee? Emp(string? id) => id == null ? null : _emps.FirstOrDefault(e => e.Id == id);
+    private IEnumerable<Employee> Active() => _emps.Where(e => !Access.IsLeft(e.Id));
+    private IEnumerable<Employee> Gm() => Active().Where(e => e.ManagerId == null && e.IsGm);
+    private IEnumerable<Employee> Pm() => Active().Where(e => e.ManagerId == null && e.IsPm && !e.IsGm);
+    private IEnumerable<Employee> Un() => Active().Where(e => e.ManagerId == null && !e.IsGm && !e.IsPm);
+    /// <summary>Reference kids(): every employee whose manager is this one.</summary>
+    private List<Employee> Kids(string id) => _emps.Where(e => e.ManagerId == id).ToList();
+
+    private string Band(string cls, string target) =>
+        _did != null && _over == target && _overCard == null ? cls + (_overOk ? " tgt" : " bad") : cls;
+
+    private RenderFragment Li(Employee e) => __builder =>
+    {
+        var k = Kids(e.Id);
+        <li>
+            @Card(e)
+            @if (k.Count > 0 && !_col.Contains(e.Id))
+            {
+                <ul>@foreach (var x in k) { @Li(x) }</ul>
+            }
+        </li>
+    };
+
+    private RenderFragment Card(Employee e) => __builder =>
+    {
+        var n = Kids(e.Id).Count;
+        var u = EmployeeService.UnderOf(_emps, e.Id).Count;
+        var c = _col.Contains(e.Id);
+        var isGm = e.ManagerId == null && e.IsGm;
+        var isPm = e.ManagerId == null && e.IsPm;
+        var target = isGm ? EmployeeService.ToPm : e.Id;
+        var cls = "oc tc" + (Access.MeEmp() == e.Id ? " sel" : "") + (_did == e.Id ? " drag" : "")
+                  + (_did != null && _overCard == e.Id ? (_overOk ? " tgt" : " bad") : "");
+        <div class="@cls" style="--oc:@Ui.Pcol(e.Id)" data-oid="@e.Id" draggable="@(Access.IsAdmin() ? "true" : "false")"
+             @ondragstart="() => Start(e.Id)" @ondragend="End"
+             @ondragenter="() => Over(target, e.Id)" @ondragenter:stopPropagation
+             @ondragover:preventDefault @ondrop="() => Drop(target)" @ondrop:stopPropagation>
+            <span class="oav" style="background:@Ui.Pcol(e.Id)">@Ui.Ini(e.Name)</span>
+            <div class="tx"><b>@e.Name</b><small>@(string.IsNullOrEmpty(e.JobTitle) ? "Chưa có chức danh" : e.JobTitle)</small>
+                @if (isGm) { <em class="obadge gm">Quản lý chung</em> }
+                else if (isPm) { <em class="obadge pm">PM</em> }
+                else if (e.ManagerId == null) { <em class="obadge no">Chưa xếp</em> }
+            </div>
+            @if (n > 0)
+            {
+                <button type="button" class="tg" aria-expanded="@((!c).ToString().ToLowerInvariant())" @onclick="() => Toggle(e.Id)">@(c ? "▸ Mở" : "▾ Thu gọn") · @u người</button>
+            }
+        </div>
+    };
+
+    private void Toggle(string id) { if (!_col.Remove(id)) _col.Add(id); }
+
+    private void Start(string id)
+    {
+        if (!Access.IsAdmin()) return;
+        _did = id;
+        _over = null; _overCard = null;
+        _hint = $"Kéo {Emp(id)?.Name} tới vị trí mới";
+    }
+
+    private void End() { _did = null; _over = null; _overCard = null; _hint = null; }
+
+    private void Over(string target, string? card)
+    {
+        if (_did == null) return;
+        _over = target; _overCard = card;
+        var why = EmployeeService.MoveProblem(_emps, _did, target);
+        _overOk = why == null;
+        _hint = why ?? $"{Emp(_did)?.Name} → {EmployeeService.Describe(target, Emp)}";
+    }
+
+    private async Task Drop(string target)
+    {
+        var id = _did;
+        End();
+        if (id == null || EmployeeService.MoveProblem(_emps, id, target) != null) return;
+        string? msg = null;
+        await Run(async () => msg = await Emps.MoveAsync(id, target));
+        if (msg != null)
+        {
+            Toaster?.Show(msg);
+            var m = Emp(id)?.ManagerId; // reference: expand the new chain
+            for (var g = 0; m != null && g < 30; g++) { _col.Remove(m); m = Emp(m)?.ManagerId; }
+        }
+    }
+}
