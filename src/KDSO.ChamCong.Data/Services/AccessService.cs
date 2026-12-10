@@ -1,0 +1,138 @@
+using System.Security.Claims;
+using KDSO.ChamCong.Core.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace KDSO.ChamCong.Data.Services;
+
+/// <summary>Source of the signed-in principal (filled by the web layer).</summary>
+public interface IUserContext
+{
+    Task<ClaimsPrincipal> GetUserAsync();
+}
+
+/// <summary>"Today" and "now" in Asia/Bangkok.</summary>
+public sealed class VnClock(TimeProvider time)
+{
+    public static readonly TimeZoneInfo Zone = FindZone();
+
+    private static TimeZoneInfo FindZone()
+    {
+        foreach (var id in new[] { "Asia/Bangkok", "SE Asia Standard Time" })
+            try { return TimeZoneInfo.FindSystemTimeZoneById(id); } catch { }
+        return TimeZoneInfo.CreateCustomTimeZone("ICT", TimeSpan.FromHours(7), "ICT", "ICT");
+    }
+
+    public DateTimeOffset Now => TimeZoneInfo.ConvertTime(time.GetUtcNow(), Zone);
+    public DateTime Today => Now.Date;
+    public TimeSpan TimeOfDay => new(Now.Hour, Now.Minute, 0);
+}
+
+/// <summary>
+/// Permission rules, mirroring schema.sql (me_emp, is_owner, is_admin, manages, can_view_emp, month_locked)
+/// with the reference semantics for seniors and locks (spec §9a).
+/// </summary>
+public sealed class AccessService(AppDbContext db, IUserContext user, VnClock clock)
+{
+    private bool _loaded;
+    private string? _me;
+    private bool _owner;
+    private string? _email;
+    private Dictionary<string, Employee> _emps = new();
+
+    public VnClock Clock => clock;
+
+    public async Task LoadAsync(bool force = false)
+    {
+        if (_loaded && !force) return;
+        var p = await user.GetUserAsync();
+        _email = p.FindFirstValue(ClaimTypes.Email) ?? p.Identity?.Name;
+        Guid? uid = Guid.TryParse(p.FindFirstValue(ClaimTypes.NameIdentifier), out var g) ? g : null;
+        _emps = await db.Employees.AsNoTracking().Include(e => e.Exit).Include(e => e.Pauses).ToDictionaryAsync(e => e.Id);
+        _owner = _email != null && await db.Owners.AnyAsync(o => o.Email == _email.ToLower());
+        var today = clock.Today;
+        _me = p.Identity?.IsAuthenticated == true
+            ? _emps.Values.FirstOrDefault(e =>
+                (uid != null && e.AuthUserId == uid || _email != null && string.Equals(e.Email, _email, StringComparison.OrdinalIgnoreCase))
+                && !(e.Exit != null && e.Exit.LastDay < today))?.Id
+            : null;
+        _loaded = true;
+    }
+
+    private void Need() { if (!_loaded) throw new InvalidOperationException("Call LoadAsync first."); }
+
+    public IReadOnlyDictionary<string, Employee> Employees { get { Need(); return _emps; } }
+    public Employee? Emp(string? id) => id != null && Employees.TryGetValue(id, out var e) ? e : null;
+
+    public string? MeEmp() { Need(); return _me; }
+    public string? Email { get { Need(); return _email; } }
+    public bool IsOwner() { Need(); return _owner; }
+    public bool IsAdmin() => IsOwner() || Emp(MeEmp())?.IsAdmin == true;
+    public bool IsMember() => IsOwner() || MeEmp() != null;
+
+    public bool IsLeft(string id, DateTime? day = null)
+    {
+        var e = Emp(id);
+        return e == null || e.Exit != null && (day ?? clock.Today) > e.Exit.LastDay;
+    }
+
+    public EmployeePause? PauseOn(string id, DateTime day) =>
+        Emp(id)?.Pauses.FirstOrDefault(p => day >= p.FromDate && ((p.EndedOn ?? p.ToDate) is not { } end || day < end));
+
+    /// <summary>Reference isGM: general manager flag and no manager.</summary>
+    public bool IsGm(string id) { var e = Emp(id); return e != null && e.ManagerId == null && e.IsGm; }
+    public bool IsPm(string id) { var e = Emp(id); return e != null && e.ManagerId == null && e.IsPm; }
+
+    /// <summary>Reference seniors(): general managers who have not left.</summary>
+    public IReadOnlyList<string> Seniors() =>
+        Employees.Values.Where(e => e.ManagerId == null && e.IsGm && !IsLeft(e.Id)).OrderBy(e => e.Sort).Select(e => e.Id).ToList();
+
+    public bool IsSenior() => MeEmp() is { } me && Seniors().Contains(me);
+
+    /// <summary>Reference FULL(): admin or senior sees everything.</summary>
+    public bool Full() => IsAdmin() || IsSenior();
+
+    /// <summary>Managers above an employee, nearest first (reference chainUp).</summary>
+    public IReadOnlyList<string> ChainUp(string id)
+    {
+        var list = new List<string>();
+        var m = Emp(id)?.ManagerId;
+        var guard = 0;
+        while (m != null && Emp(m) != null && guard++ < 30 && m != id)
+        {
+            list.Add(m);
+            m = Emp(m)!.ManagerId;
+        }
+        return list;
+    }
+
+    public bool Manages(string target) => MeEmp() is { } me && (ChainUp(target).Contains(me) || IsSenior());
+    public bool ManagesAnyone() => MeEmp() is { } me && Employees.Values.Any(e => ChainUp(e.Id).Contains(me));
+
+    /// <summary>Reference vis().</summary>
+    public bool CanViewEmp(string target) => Full() || MeEmp() is { } me && (target == me || ChainUp(target).Contains(me));
+
+    public IReadOnlyList<Employee> VisibleEmployees() =>
+        Employees.Values.Where(e => CanViewEmp(e.Id)).OrderBy(e => e.Sort).ThenBy(e => e.Id).ToList();
+
+    public void Demand(bool ok, string message = "Bạn không có quyền thực hiện thao tác này")
+    {
+        if (!ok) throw new UnauthorizedAccessException(message);
+    }
+
+    /// <summary>
+    /// Reference locked(): staff month is locked once submitted or after sub_day of the next month,
+    /// unless reopened (until_date not passed, not closed early).
+    /// </summary>
+    public async Task<bool> MonthLockedAsync(string empId, DateTime day)
+    {
+        var ym = day.ToString("yyyy-MM");
+        var today = clock.Today;
+        var ro = await db.MonthReopens.AsNoTracking().FirstOrDefaultAsync(r => r.EmployeeId == empId && r.Ym == ym);
+        if (ro != null && ro.ClosedEarlyAt == null && today <= ro.UntilDate) return false;
+        if (await db.MonthSubmissions.AnyAsync(s => s.EmployeeId == empId && s.Ym == ym)) return true;
+        var settings = await db.CompanySettings.AsNoTracking().FirstAsync();
+        var first = new DateTime(day.Year, day.Month, 1).AddMonths(1);
+        var deadline = first.AddDays(Math.Min(settings.SubDay, DateTime.DaysInMonth(first.Year, first.Month)) - 1);
+        return today > deadline;
+    }
+}

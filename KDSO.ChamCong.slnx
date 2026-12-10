@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/KDSO.ChamCong.Core/KDSO.ChamCong.Core.csproj" />
+    <Project Path="src/KDSO.ChamCong.Data/KDSO.ChamCong.Data.csproj" />
+    <Project Path="src/KDSO.ChamCong.Web/KDSO.ChamCong.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/KDSO.ChamCong.Tests/KDSO.ChamCong.Tests.csproj" />
+  </Folder>
+</Solution>
