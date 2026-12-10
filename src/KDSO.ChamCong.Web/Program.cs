@@ -69,6 +69,7 @@ builder.Services.AddScoped<LeaveService>();
 builder.Services.AddScoped<OtService>();
 builder.Services.AddScoped<EmployeeService>();
 builder.Services.AddScoped<DataBrowserService>();
+builder.Services.AddScoped<SchemaService>();
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<OverviewService>();
 builder.Services.AddScoped<ProjectService>();

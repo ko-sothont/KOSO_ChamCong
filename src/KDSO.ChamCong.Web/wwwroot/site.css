@@ -34,3 +34,11 @@
 .dbt td{padding:5px 10px;border-bottom:1px solid var(--line);max-width:320px;overflow:hidden;text-overflow:ellipsis}
 .dbt .nul{color:var(--mute);font-size:11px}
 @media (max-width:760px){.dbgrid{grid-template-columns:1fr}.dbtabs{position:static;grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.seg button{min-height:32px;padding:4px 12px;border:0;border-radius:0;background:var(--card);color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.seg button.on{background:var(--ink);color:var(--card)}
+.dbt code,.rels code{font-size:12px}
+.dbt a,.rels a{color:var(--blue,#2740a8);text-decoration:underline;cursor:pointer}
+.dbt .rel{color:var(--mute)}
+.kbadge{margin-left:6px;font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;background:#fff3d6;color:#8a5a00}
+.rels{margin:6px 0 0;padding-left:18px;display:grid;gap:4px;font-size:14px}

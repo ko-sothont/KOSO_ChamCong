@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @inherits PageBase
 @inject DataBrowserService Data
+@inject SchemaService Schema
 
 <PageTitle>Dữ liệu · Chấm công</PageTitle>
 
@@ -13,41 +14,106 @@
 else
 {
     <h2>Dữ liệu</h2>
-    <p class="sub">Xem trực tiếp các bảng trong cơ sở dữ liệu (chỉ xem, không sửa). Cột mật khẩu và mã bí mật được ẩn. Bấm tên bảng để xem dữ liệu.</p>
+    <p class="sub">Xem cấu trúc và dữ liệu của cơ sở dữ liệu SQL Server mà web đang dùng (chỉ xem, không sửa). Thông tin đọc trực tiếp từ database nên luôn đúng với thực tế. Cột mật khẩu và mã bí mật được ẩn.</p>
     <div class="dbgrid">
         <nav class="dbtabs" aria-label="Danh sách bảng">
+            <button type="button" class="@(_view == "rel" ? "on" : "")" @onclick="OpenRelations"><span>Tất cả liên kết</span><small>@_relCount</small></button>
             @foreach (var t in _tables)
             {
-                <button type="button" class="@(t.Name == _page?.Name ? "on" : "")" @onclick="() => Open(t.Name, 0)">
+                <button type="button" class="@(t.Name == _table && _view != "rel" ? "on" : "")" @onclick='() => Open(t.Name, _view == "data" ? "data" : "schema", 0)'>
                     <span>@t.Name</span><small>@t.Rows.ToString("N0")</small>
                 </button>
             }
         </nav>
         <div>
-            @if (_page == null)
+            @if (_view == "rel")
             {
-                <p class="sub">Chọn một bảng ở bên trái.</p>
-            }
-            else
-            {
-                var pages = (int)Math.Max(1, (_page.Total + DataBrowserService.PageSize - 1) / DataBrowserService.PageSize);
-                <div class="mhead">
-                    <b>@_page.Name</b><span class="sub" style="margin:0">@_page.Total.ToString("N0") dòng · @_page.Columns.Count cột@(_page.HiddenColumns > 0 ? $" · ẩn {_page.HiddenColumns} cột bí mật" : "")</span>
-                    <span class="sp"></span>
-                    <button class="ghost" aria-label="Trang trước" disabled="@(_pageNo == 0)" @onclick="() => Open(_page.Name, _pageNo - 1)">‹</button>
-                    <span class="t">Trang @(_pageNo + 1)/@pages</span>
-                    <button class="ghost" aria-label="Trang sau" disabled="@(_pageNo + 1 >= pages)" @onclick="() => Open(_page.Name, _pageNo + 1)">›</button>
-                </div>
+                <h3 class="s" style="margin-top:0">Liên kết giữa các bảng</h3>
+                <p class="sub">Mỗi dòng là một khoá ngoại: trường ở bảng "nhiều" trỏ tới khoá của bảng "một". Ví dụ một nhân viên có nhiều dòng chấm công. Bấm tên bảng để xem cấu trúc.</p>
                 <div class="scroll dbw"><table class="dbt">
-                    <thead><tr>@foreach (var c in _page.Columns) { <th>@c</th> }</tr></thead>
+                    <thead><tr><th>Bảng "nhiều"</th><th>Trường</th><th></th><th>Bảng "một"</th><th>Trường</th><th>Khi xoá dòng "một"</th></tr></thead>
                     <tbody>
-                        @if (_page.Rows.Count == 0) { <tr><td colspan="@_page.Columns.Count" class="sub">Bảng chưa có dữ liệu.</td></tr> }
-                        @foreach (var r in _page.Rows)
+                        @foreach (var r in _rels)
                         {
-                            <tr>@foreach (var v in r) { <td title="@v">@if (v == null) { <i class="nul">NULL</i> } else { @v }</td> }</tr>
+                            <tr><td><a href="javascript:void(0)" @onclick='() => Open(r.FromTable, "schema", 0)'>@r.FromTable</a></td><td>@r.FromColumns</td><td class="rel">n — 1 →</td>
+                                <td><a href="javascript:void(0)" @onclick='() => Open(r.ToTable, "schema", 0)'>@r.ToTable</a></td><td>@r.ToColumns</td><td>@r.OnDelete</td></tr>
                         }
                     </tbody>
                 </table></div>
+            }
+            else if (_table == null)
+            {
+                <p class="sub">Chọn một bảng ở bên trái, hoặc "Tất cả liên kết".</p>
+            }
+            else
+            {
+                <div class="mhead">
+                    <b>@_table</b>
+                    <span class="seg" role="tablist">
+                        <button type="button" class="@(_view == "schema" ? "on" : "")" @onclick='() => Open(_table, "schema", 0)'>Cấu trúc</button>
+                        <button type="button" class="@(_view == "data" ? "on" : "")" @onclick='() => Open(_table, "data", 0)'>Dữ liệu</button>
+                    </span>
+                    <span class="sp"></span>
+                    @if (_view == "data" && _page != null)
+                    {
+                        var pages = (int)Math.Max(1, (_page.Total + DataBrowserService.PageSize - 1) / DataBrowserService.PageSize);
+                        <button class="ghost" aria-label="Trang trước" disabled="@(_pageNo == 0)" @onclick='() => Open(_table, "data", _pageNo - 1)'>‹</button>
+                        <span class="t">Trang @(_pageNo + 1)/@pages</span>
+                        <button class="ghost" aria-label="Trang sau" disabled="@(_pageNo + 1 >= pages)" @onclick='() => Open(_table, "data", _pageNo + 1)'>›</button>
+                    }
+                </div>
+
+                @if (_view == "schema" && _schema != null)
+                {
+                    <p class="sub" style="margin-top:0">@_schema.Description</p>
+                    <div class="scroll dbw"><table class="dbt">
+                        <thead><tr><th>Trường</th><th>Kiểu SQL</th><th>Lưu dạng</th><th>Bắt buộc</th><th>Mặc định</th><th>Liên kết tới</th></tr></thead>
+                        <tbody>
+                            @foreach (var c in _schema.Columns)
+                            {
+                                <tr><td><b>@c.Name</b>@if (c.IsKey) { <span class="kbadge">khoá chính</span> }</td>
+                                    <td><code>@c.SqlType</code></td><td>@c.Meaning</td><td>@(c.Nullable ? "" : "Có")</td><td><code>@c.Default</code></td>
+                                    <td>@if (c.RefTable != null) { <a href="javascript:void(0)" @onclick='() => Open(c.RefTable, "schema", 0)'>@c.RefTable.@c.RefColumn</a> }</td></tr>
+                            }
+                        </tbody>
+                    </table></div>
+
+                    <h3 class="s">Liên kết</h3>
+                    @if (_schema.Outgoing.Count + _schema.Incoming.Count == 0) { <p class="sub">Bảng này không có khoá ngoại.</p> }
+                    <ul class="rels">
+                        @foreach (var r in _schema.Outgoing)
+                        {
+                            <li>Nhiều dòng <b>@_table</b> → một dòng <a href="javascript:void(0)" @onclick='() => Open(r.ToTable, "schema", 0)'>@r.ToTable</a> (<code>@r.FromColumns</code> → <code>@r.ToColumns</code>, khi xoá: @r.OnDelete)</li>
+                        }
+                        @foreach (var r in _schema.Incoming.Where(r => r.FromTable != _table))
+                        {
+                            <li>Một dòng <b>@_table</b> ← nhiều dòng <a href="javascript:void(0)" @onclick='() => Open(r.FromTable, "schema", 0)'>@r.FromTable</a> (<code>@r.FromColumns</code> → <code>@r.ToColumns</code>)</li>
+                        }
+                    </ul>
+
+                    @if (_schema.Indexes.Count > 0 || _schema.Checks.Count > 0)
+                    {
+                        <h3 class="s">Khoá, chỉ mục và ràng buộc</h3>
+                        <ul class="rels">
+                            @foreach (var i in _schema.Indexes) { <li><code>@i</code></li> }
+                            @foreach (var c in _schema.Checks) { <li>Ràng buộc <code>@c</code></li> }
+                        </ul>
+                    }
+                }
+                else if (_view == "data" && _page != null)
+                {
+                    <p class="sub" style="margin-top:0">@_page.Total.ToString("N0") dòng · @_page.Columns.Count cột@(_page.HiddenColumns > 0 ? $" · ẩn {_page.HiddenColumns} cột bí mật" : "")</p>
+                    <div class="scroll dbw"><table class="dbt">
+                        <thead><tr>@foreach (var c in _page.Columns) { <th>@c</th> }</tr></thead>
+                        <tbody>
+                            @if (_page.Rows.Count == 0) { <tr><td colspan="@_page.Columns.Count" class="sub">Bảng chưa có dữ liệu.</td></tr> }
+                            @foreach (var r in _page.Rows)
+                            {
+                                <tr>@foreach (var v in r) { <td title="@v">@if (v == null) { <i class="nul">NULL</i> } else { @v }</td> }</tr>
+                            }
+                        </tbody>
+                    </table></div>
+                }
             }
         </div>
     </div>
@@ -56,6 +122,11 @@ else
 
 @code {
     private IReadOnlyList<TableInfo> _tables = [];
+    private IReadOnlyList<RelationInfo> _rels = [];
+    private int _relCount;
+    private string? _table;
+    private string _view = "schema"; // schema | data | rel
+    private TableSchema? _schema;
     private TablePage? _page;
     private int _pageNo;
 
@@ -66,12 +137,19 @@ else
     {
         if (!Access.IsAdmin()) return;
         _tables = await Data.TablesAsync();
-        if (_page != null) _page = await Data.PageAsync(_page.Name, _pageNo);
+        _rels = await Schema.RelationsAsync();
+        _relCount = _rels.Count;
+        if (_table != null && _view == "data") _page = await Data.PageAsync(_table, _pageNo);
     }
 
-    private Task Open(string table, int page) => Guard(async () =>
+    private Task OpenRelations() => Guard(async () => { _view = "rel"; _rels = await Schema.RelationsAsync(); });
+
+    private Task Open(string table, string view, int page) => Guard(async () =>
     {
+        _table = table;
+        _view = view;
         _pageNo = Math.Max(0, page);
-        _page = await Data.PageAsync(table, _pageNo);
+        if (view == "schema") _schema = await Schema.TableAsync(table);
+        else _page = await Data.PageAsync(table, _pageNo);
     });
 }
