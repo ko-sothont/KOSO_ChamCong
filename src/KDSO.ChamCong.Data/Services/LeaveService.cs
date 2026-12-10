@@ -17,6 +17,12 @@ public sealed class LeaveForm
 
 public sealed record Choice(string EmpId, string Name, string As);
 
+/// <summary>One line of a leave request history (reference lHist): Kind c/o/n/w.</summary>
+public sealed record HistStep(string Kind, string Label, string Who, DateTimeOffset? At);
+
+/// <summary>A Group Off message with its author name, month (grouping) and request history.</summary>
+public sealed record OffMsg(GroupFeed Msg, string ByName, DateTime Month, IReadOnlyList<HistStep> Hist);
+
 /// <summary>Leave requests: submit, approve / reject / revoke, Group Off feed.</summary>
 public sealed class LeaveService(AppDbContext db, AccessService access, AttendanceService att, ChangeNotifier notifier)
 {
@@ -28,6 +34,12 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
+        return Choices(empId);
+    }
+
+    /// <summary>Reference lApList (no database access; access must be loaded).</summary>
+    private List<Choice> Choices(string empId)
+    {
         var list = new List<Choice>();
         var chain = access.ChainUp(empId).Where(x => !access.IsGm(x)).ToList();
         for (var i = 0; i < chain.Count; i++)
@@ -91,7 +103,8 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     }
 
     public static string Range(LeaveRequest l) =>
-        l.FromDate == l.ToDate ? $"{Fmt.Dmy(l.FromDate)}{(l.Part != "full" ? " " + PartNames[l.Part] : "")}" : $"{Fmt.Dm(l.FromDate)}–{Fmt.Dmy(l.ToDate)}";
+        // Reference lRange.
+        l.FromDate == l.ToDate ? $"{Fmt.LongDate(l.FromDate)}{(l.Part != "full" ? " · " + PartNames[l.Part] : "")}" : $"{Fmt.Dm(l.FromDate)} – {Fmt.LongDate(l.ToDate)}";
 
     /// <summary>Reference lCan: chosen approver, a manager of the employee, or Admin; never self.</summary>
     public bool CanDecide(LeaveRequest l) =>
@@ -106,12 +119,48 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         return all.Where(l => access.CanViewEmp(l.EmployeeId) || l.ApproverId == me).ToList();
     }
 
-    public async Task<IReadOnlyList<GroupFeed>> GroupOffAsync()
+    /// <summary>Group Off messages, newest first, each with its leave request history (reference fmsg + lHist).</summary>
+    public async Task<IReadOnlyList<OffMsg>> GroupOffAsync()
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
         access.Demand(access.IsMember());
-        return await db.GroupFeed.AsNoTracking().OrderByDescending(x => x.At).Take(200).ToListAsync();
+        var feed = await db.GroupFeed.AsNoTracking().OrderByDescending(x => x.At).Take(300).ToListAsync();
+        var ids = feed.Select(x => Guid.TryParse(x.Ref, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty).Distinct().ToList();
+        var leaves = await db.LeaveRequests.AsNoTracking().Where(l => ids.Contains(l.Id)).ToDictionaryAsync(l => l.Id.ToString());
+        return feed.Select(m =>
+        {
+            var l = m.Ref != null ? leaves.GetValueOrDefault(m.Ref) : null;
+            var day = l?.FromDate ?? m.At.ToOffset(Vn).Date;
+            return new OffMsg(m, Who(m.ByEmp), new DateTime(day.Year, day.Month, 1), l == null ? [] : History(l, feed));
+        }).ToList();
+    }
+
+    private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
+
+    /// <summary>Reference lHist: created, then approved / rejected, revoked, or waiting.</summary>
+    private List<HistStep> History(LeaveRequest l, IReadOnlyList<GroupFeed> feed)
+    {
+        var cb = l.CreatedBy ?? l.EmployeeId;
+        var h = new List<HistStep> { new("c", "Tạo đơn", Who(cb) + (cb != l.EmployeeId ? $" (tạo hộ {access.Emp(l.EmployeeId)?.Name ?? l.EmployeeId})" : ""), l.CreatedAt) };
+        switch (l.Status)
+        {
+            case "ok" or "no":
+                var who = Who(l.DecidedBy);
+                h.Add(new(l.Status == "no" ? "n" : "o", l.Status == "no" ? "Từ chối" : "Duyệt",
+                    who + (l.DecidedAs != null && l.DecidedAs != who ? " · " + l.DecidedAs : ""), l.DecidedAt));
+                break;
+            case "revoked":
+                // The revoke overwrote the decision fields; the approval is still in the feed.
+                if (feed.FirstOrDefault(x => x.Ref == l.Id.ToString() && x.Kind == "leave") is { } ok)
+                    h.Add(new("o", "Duyệt", Who(ok.ByEmp), ok.At));
+                h.Add(new("n", "Thu hồi", Who(l.DecidedBy), l.DecidedAt));
+                break;
+            case "wait":
+                h.Add(new("w", "Chờ duyệt", access.Emp(l.ApproverId) is { } ap ? "Người duyệt: " + ap.Name : "", null));
+                break;
+        }
+        return h;
     }
 
     public async Task ApproveAsync(Guid id)
@@ -139,7 +188,8 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         db.GroupFeed.Add(new GroupFeed
         {
             Id = Guid.NewGuid(), At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(), Kind = "leave", Ref = l.Id.ToString(),
-            Text = $"{name} nghỉ {type.Name} {Range(l)} ({Fmt.Num(l.Days)} ngày)",
+            // Reference: "… (n ngày): lý do. Duyệt bởi X, quản lý trực tiếp."
+            Text = $"{name} nghỉ {type.Name} {Range(l)} ({Fmt.Num(l.Days)} ngày){(string.IsNullOrWhiteSpace(l.Reason) ? "" : ": " + l.Reason)}. Duyệt bởi {Who(l.DecidedBy)}{(l.DecidedAs == "Admin cao nhất" ? "" : ", " + l.DecidedAs!.ToLowerInvariant())}.",
         });
         FeedService.Notify(db, l.EmployeeId, access.MeEmp(), "leave_ok", $"Đơn nghỉ {type.Name} {Range(l)} đã được duyệt", l.Id.ToString());
         await db.SaveChangesAsync();
@@ -178,6 +228,12 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
             a.UpdatedAt = DateTimeOffset.UtcNow; a.UpdatedBy = access.MeEmp();
         }
         Decide(l, "revoked", reason.Trim());
+        var rvType = await db.LeaveTypes.AsNoTracking().FirstAsync(t => t.Code == l.TypeCode);
+        db.GroupFeed.Add(new GroupFeed
+        {
+            Id = Guid.NewGuid(), At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(), Kind = "undo", Ref = l.Id.ToString(),
+            Text = $"{access.Emp(l.EmployeeId)?.Name ?? l.EmployeeId} không nghỉ {rvType.Name} {Range(l)} nữa, đơn đã bị thu hồi.",
+        });
         FeedService.Notify(db, l.EmployeeId, access.MeEmp(), "leave_rv", $"Đơn nghỉ {Range(l)} đã bị thu hồi: {reason.Trim()}", l.Id.ToString());
         await db.SaveChangesAsync();
         await SyncMonthsAsync(l);
@@ -192,12 +248,31 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
             await MonthCloseService.SyncReopenAsync(db, access, att, l.EmployeeId, m);
     }
 
+    /// <summary>Reference lWho.</summary>
+    public string Who(string? empId) => empId == null ? "Admin cao nhất" : access.Emp(empId)?.Name ?? empId;
+
+    /// <summary>Role the decider acts as (reference lCan: lApList role, else Quản lý chung / Admin / Admin cao nhất).</summary>
+    private string Role(LeaveRequest l)
+    {
+        var me = access.MeEmp();
+        if (me != null)
+        {
+            var c = Choices(l.EmployeeId).FirstOrDefault(x => x.EmpId == me);
+            if (c != null && (l.ApproverId == me || l.ApproverId == null || access.Emp(l.ApproverId) == null)) return c.As;
+            if (access.IsSenior()) return "Quản lý chung";
+            if (access.IsAdmin()) return "Admin";
+            if (c != null) return c.As;
+        }
+        return access.IsOwner() ? "Admin cao nhất" : "Quản lý";
+    }
+
     private void Decide(LeaveRequest l, string status, string? reason)
     {
         var me = access.MeEmp();
+        var role = Role(l);
         l.Status = status;
         l.DecidedBy = me;
-        l.DecidedAs = access.IsAdmin() ? "Admin" : l.ApproverId == me ? "Người duyệt được chọn" : "Quản lý";
+        l.DecidedAs = role;
         l.DecidedAt = DateTimeOffset.UtcNow;
         l.DecidedReason = reason;
     }

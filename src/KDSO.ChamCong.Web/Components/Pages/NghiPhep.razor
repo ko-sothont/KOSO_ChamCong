@@ -71,16 +71,29 @@
             </div>
         </div>
 
-        <aside class="feed" aria-label="Group Off"><div class="fh"><b># Group Off</b><span>@_feed.Count</span></div>
+        <aside class="feed" aria-label="Group Off"><div class="fh"><b># Group Off</b><span>@_feed.Count thông báo</span></div>
             <div class="fb">
-                @foreach (var g in _feed.GroupBy(x => x.At.ToOffset(TimeSpan.FromHours(7)).ToString("MM/yyyy")))
+                @if (_feed.Count == 0)
                 {
-                    <details open="@(g.Key == Access.Clock.Today.ToString("MM/yyyy"))"><summary>Tháng @g.Key (@g.Count())</summary>
-                        @foreach (var x in g)
-                        {
-                            <div class="msg"><span>@x.Text</span><time>@x.At.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</time></div>
-                        }
-                    </details>
+                    <div class="empty">Chưa có thông báo nào. Khi đơn nghỉ được duyệt, thông báo sẽ hiện ở đây.</div>
+                }
+                @{
+                    // Reference: months of this year (and later) open as folders; earlier years fold into "Năm y".
+                    var cur = new DateTime(Access.Clock.Today.Year, Access.Clock.Today.Month, 1);
+                    var months = _feed.GroupBy(x => x.Month).OrderByDescending(g => g.Key).ToList();
+                }
+                @foreach (var y in months.GroupBy(g => g.Key.Year))
+                {
+                    if (y.Key >= cur.Year)
+                    {
+                        foreach (var g in y) { @Month(g.Key, g.ToList(), cur) }
+                    }
+                    else
+                    {
+                        <details class="fyr"><summary>Năm @y.Key <small>@y.Sum(g => g.Count()) thông báo</small></summary>
+                            @foreach (var g in y) { @Month(g.Key, g.ToList(), cur) }
+                        </details>
+                    }
                 }
             </div>
         </aside>
@@ -104,7 +117,7 @@
     private decimal _days, _left;
     private string _tab = "wait";
     private IReadOnlyList<LeaveRequest> _list = [];
-    private IReadOnlyList<GroupFeed> _feed = [];
+    private IReadOnlyList<OffMsg> _feed = [];
     private LeaveRequest? _target;
     private bool _revoke;
     private string _why = "";
@@ -173,4 +186,37 @@
             : await Run(() => Leave.RejectAsync(_target.Id, _why), "Đã từ chối đơn nghỉ");
         if (ok) await CloseDialog("lrdlg");
     }
+}
+
+@code {
+    private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
+
+    /// <summary>Reference fT: "HH:mm · dd/MM".</summary>
+    private static string When(DateTimeOffset? at) => at is { } t ? t.ToOffset(Vn).ToString("HH:mm · dd/MM") : "";
+
+    private static RenderFragment Month(DateTime m, List<OffMsg> items, DateTime cur) =>
+        @<details class="fmo" open="@(m >= cur)"><summary>Tháng @m.Month/@m.Year <small>@items.Count thông báo</small></summary>
+            @foreach (var x in items) { @Msg(x) }
+        </details>;
+
+    // Reference fmsg: avatar, author and time, bubble with tag, text and the request history (lHist).
+    private static RenderFragment Msg(OffMsg x) =>
+        @<div class="msg">
+            <span class="ava" style="background:@(x.Msg.ByEmp == null ? "#714b67" : KDSO.ChamCong.Web.Ui.Pcol(x.Msg.ByEmp))">@(x.Msg.ByEmp == null ? "AD" : KDSO.ChamCong.Web.Ui.Ini(x.ByName))</span>
+            <div>
+                <div class="who"><b>@x.ByName</b>@x.Msg.At.ToOffset(Vn).ToString("dd/MM HH:mm")</div>
+                <div class="bub">
+                    @if (x.Msg.Kind == "undo") { <span class="tagok tagx">THU HỒI</span> } else { <span class="tagok">ĐÃ DUYỆT</span> }@x.Msg.Text
+                    @if (x.Hist.Count > 0)
+                    {
+                        <div class="lh">
+                            @foreach (var h in x.Hist)
+                            {
+                                <div class="@h.Kind"><i></i><b>@h.Label</b><time>@When(h.At)</time><span>@h.Who</span></div>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
+        </div>;
 }
