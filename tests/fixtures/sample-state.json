@@ -1,0 +1,561 @@
+{
+ "cfg": {
+  "start": "08:00",
+  "end": "17:30",
+  "ls": "12:30",
+  "le": "13:30",
+  "grace": 5,
+  "sat": "nghi",
+  "cats": [
+   "Dựng mô hình",
+   "Phối hợp / kiểm tra va chạm",
+   "Bản vẽ triển khai",
+   "Bóc khối lượng",
+   "Họp & quản lý",
+   "Đào tạo / nội bộ"
+  ],
+  "mgrs": [],
+  "roles": [
+   "CEO",
+   "CTO",
+   "CMO",
+   "BIM Manager",
+   "Project Leader",
+   "Staff",
+   "Probation"
+  ],
+  "admins": [],
+  "link": "https://claude.ai/artifact/RS7NuxhNKYJnbCg9JQV1Nz",
+  "rates": {
+   "d": [
+    150,
+    200,
+    300
+   ],
+   "n": [
+    210,
+    270,
+    390
+   ]
+  },
+  "ns": "22:00",
+  "ne": "06:00",
+  "otMin": 30,
+  "otCap": 40,
+  "al": 12,
+  "hol": [
+   "2027-01-01"
+  ],
+  "otReqDays": 1,
+  "otApprDays": 2,
+  "subDay": 3,
+  "subFrom": 25,
+  "otReqDay": 3,
+  "otCloseDay": 5,
+  "ltypes": [
+   {
+    "k": "P",
+    "n": "Phép năm",
+    "sym": "P",
+    "paid": true,
+    "on": true
+   },
+   {
+    "k": "O",
+    "n": "Nghỉ ốm (BHXH)",
+    "sym": "O",
+    "paid": false,
+    "on": true,
+    "note": true
+   },
+   {
+    "k": "R",
+    "n": "Nghỉ điều chỉnh",
+    "sym": "ĐC",
+    "paid": false,
+    "on": true,
+    "neg": true
+   },
+   {
+    "k": "CT",
+    "n": "Công tác",
+    "sym": "CT",
+    "paid": true,
+    "on": true
+   },
+   {
+    "k": "K",
+    "n": "Không lương",
+    "sym": "K",
+    "paid": false,
+    "on": true
+   },
+   {
+    "k": "X",
+    "n": "Khác",
+    "sym": "X",
+    "paid": false,
+    "note": true,
+    "on": true
+   }
+  ]
+ },
+ "emps": [
+  {
+   "id": "NV001",
+   "name": "Huỳnh Trọng Nghĩa",
+   "dept": "",
+   "role": "CEO",
+   "mgr": "",
+   "work": "p:",
+   "gm": true
+  },
+  {
+   "id": "NV002",
+   "name": "Lê Văn Hòa",
+   "dept": "",
+   "role": "Staff",
+   "mgr": "NV007",
+   "work": "p:"
+  },
+  {
+   "id": "NV003",
+   "name": "Võ Tấn Phúc",
+   "dept": "",
+   "role": "Staff",
+   "mgr": "NV007",
+   "work": "p:"
+  },
+  {
+   "id": "NV004",
+   "name": "Lâm Tấn Đạt",
+   "dept": "",
+   "role": "CMO",
+   "mgr": "",
+   "work": "p:",
+   "gm": true
+  },
+  {
+   "id": "NV005",
+   "name": "Nguyễn Việt",
+   "dept": "",
+   "role": "CTO",
+   "mgr": "",
+   "work": "p:",
+   "gm": true
+  },
+  {
+   "id": "NV006",
+   "name": "Hồ Đắc Trường Lộc",
+   "role": "Staff",
+   "mgr": "NV014",
+   "work": "p:",
+   "email": "",
+   "hist": [
+    {
+     "at": "2026-12-09 09:40",
+     "by": "owner",
+     "ch": [
+      [
+       "role",
+       "Probation",
+       "Staff"
+      ]
+     ]
+    }
+   ]
+  },
+  {
+   "id": "NV007",
+   "name": "Mai San Gin",
+   "dept": "",
+   "role": "BIM Manager",
+   "mgr": "",
+   "work": "p:",
+   "pm": true
+  },
+  {
+   "id": "NV008",
+   "name": "Nguyễn Thị Uyên",
+   "dept": "",
+   "role": "Project Leader",
+   "mgr": "NV007",
+   "work": "p:"
+  },
+  {
+   "id": "NV009",
+   "name": "Nguyễn Tấn Hiếu",
+   "dept": "",
+   "role": "Project Leader",
+   "mgr": "",
+   "work": "p:",
+   "pm": true
+  },
+  {
+   "id": "NV010",
+   "name": "Nguyễn Văn Thọ",
+   "dept": "",
+   "role": "Staff",
+   "mgr": "NV014",
+   "work": "p:"
+  },
+  {
+   "id": "NV011",
+   "name": "Võ Thị Nhớ",
+   "dept": "",
+   "role": "Staff",
+   "mgr": "NV008",
+   "work": "p:"
+  },
+  {
+   "id": "NV012",
+   "name": "Văn Ngọc Linh",
+   "dept": "",
+   "role": "BIM Manager",
+   "mgr": "",
+   "work": "p:",
+   "pm": true
+  },
+  {
+   "id": "NV013",
+   "name": "Đinh Minh Đạt",
+   "dept": "",
+   "role": "Staff",
+   "mgr": "NV009",
+   "work": "p:"
+  },
+  {
+   "id": "NV014",
+   "name": "Đặng Hữu Đức",
+   "dept": "",
+   "role": "Project Leader",
+   "mgr": "",
+   "work": "p:",
+   "pm": true
+  },
+  {
+   "id": "NV015",
+   "name": "Nguyễn Văn A",
+   "work": "p:",
+   "email": "",
+   "dept": "MEP",
+   "role": "Probation",
+   "mgr": "",
+   "hist": [
+    {
+     "at": "2026-12-09 10:11",
+     "by": "owner",
+     "act": "create",
+     "ch": [
+      [
+       "dept",
+       "(trống)",
+       "MEP"
+      ],
+      [
+       "role",
+       "(trống)",
+       "Probation"
+      ]
+     ]
+    }
+   ]
+  }
+ ],
+ "recs": {
+  "NV008|2026-12-14": {
+   "st": "P",
+   "leave": "Ls3"
+  },
+  "NV008|2026-12-15": {
+   "st": "P",
+   "leave": "Ls3"
+  },
+  "NV009|2026-12-10": {
+   "st": "P",
+   "leave": "Ls1"
+  },
+  "NV005|2026-12-09": {
+   "st": "P",
+   "leave": "Lmxespwmv"
+  },
+  "NV006|2026-12-07": {
+   "in": "08:00",
+   "out": "17:00",
+   "adj": [
+    {
+     "at": "2026-12-08 22:15",
+     "from": "—–—",
+     "to": "08:00–16:00",
+     "why": "quên chấm công"
+    },
+    {
+     "at": "2026-12-09 08:55",
+     "from": "08:00–16:00",
+     "to": "08:00–17:00",
+     "why": "quên chấm công"
+    }
+   ],
+   "alloc": [
+    {
+     "p": "",
+     "c": "Dựng mô hình",
+     "h": 7
+    }
+   ]
+  },
+  "NV013|2026-12-08": {
+   "in": "22:49",
+   "out": "22:49",
+   "otReq": {
+    "ds": "2026-12-08",
+    "f": "17:30",
+    "t": "22:49",
+    "p": "",
+    "ap": "NV005",
+    "why": "Kịp tiến độ dự án",
+    "at": "2026-12-08 22:50"
+   },
+   "alloc": [
+    {
+     "p": "",
+     "c": "Dựng mô hình",
+     "h": 5
+    }
+   ],
+   "otRem": "2026-12-08 22:50"
+  },
+  "NV005|2026-12-10": {
+   "st": "CT",
+   "leave": "Lmxfh2f83"
+  },
+  "NV009|2026-12-09": {
+   "in": "08:53",
+   "adj": [
+    {
+     "at": "2026-12-09 08:54",
+     "from": "—–—",
+     "to": "08:53–—",
+     "why": "Chấm công hộ: Quên chấm công",
+     "by": "owner"
+    }
+   ],
+   "px": [
+    {
+     "at": "2026-12-09 08:54",
+     "by": "owner",
+     "what": "vào 08:53",
+     "why": "Quên chấm công"
+    }
+   ]
+  },
+  "NV009|2026-12-16": {
+   "st": "P",
+   "leave": "Lmxfinddc"
+  }
+ },
+ "sample": false,
+ "savedAt": 1796786398204,
+ "projects": [
+  {
+   "id": "MP001",
+   "name": "ABC",
+   "client": "MP",
+   "budget": 0,
+   "status": "active"
+  }
+ ],
+ "tasks": [],
+ "tseq": 0,
+ "leaves": [
+  {
+   "id": "Ls1",
+   "emp": "NV009",
+   "type": "P",
+   "from": "2026-12-10",
+   "to": "2026-12-10",
+   "part": "full",
+   "days": 1,
+   "reason": "",
+   "st": "ok",
+   "at": "2026-12-08 09:12",
+   "sample": 1,
+   "by": "owner",
+   "as": "Admin cao nhất",
+   "dAt": "2026-12-08 21:27"
+  },
+  {
+   "id": "Ls2",
+   "emp": "NV011",
+   "type": "X",
+   "from": "2026-12-11",
+   "to": "2026-12-11",
+   "part": "am",
+   "days": 0.5,
+   "reason": "Đưa con đi tiêm phòng",
+   "st": "no",
+   "at": "2026-12-08 10:40",
+   "sample": 1,
+   "by": "owner",
+   "as": "Admin cao nhất",
+   "dAt": "2026-12-08 21:27"
+  },
+  {
+   "id": "Ls3",
+   "emp": "NV008",
+   "type": "P",
+   "from": "2026-12-14",
+   "to": "2026-12-15",
+   "part": "full",
+   "days": 2,
+   "reason": "",
+   "st": "ok",
+   "at": "2026-12-07 16:05",
+   "by": "NV005",
+   "as": "Quản lý trực tiếp",
+   "dAt": "2026-12-07 17:20",
+   "sample": 1
+  },
+  {
+   "id": "Lmxespwmv",
+   "emp": "NV005",
+   "type": "P",
+   "from": "2026-12-09",
+   "to": "2026-12-09",
+   "part": "full",
+   "days": 1,
+   "reason": "",
+   "st": "ok",
+   "at": "2026-12-08 21:29",
+   "by": "owner",
+   "as": "Admin cao nhất",
+   "dAt": "2026-12-08 21:29",
+   "cb": "owner"
+  },
+  {
+   "id": "Lmxfh2f83",
+   "emp": "NV005",
+   "type": "CT",
+   "from": "2026-12-10",
+   "to": "2026-12-10",
+   "part": "full",
+   "days": 1,
+   "reason": "",
+   "st": "ok",
+   "at": "2026-12-09 08:51",
+   "cb": "owner",
+   "by": "owner",
+   "as": "Admin cao nhất",
+   "dAt": "2026-12-09 08:51"
+  },
+  {
+   "id": "Lmxfinddc",
+   "emp": "NV009",
+   "type": "P",
+   "from": "2026-12-16",
+   "to": "2026-12-16",
+   "part": "full",
+   "days": 1,
+   "reason": "",
+   "st": "ok",
+   "at": "2026-12-09 09:35",
+   "cb": "owner",
+   "by": "owner",
+   "as": "Admin cao nhất",
+   "dAt": "2026-12-09 09:36"
+  }
+ ],
+ "feed": [
+  {
+   "id": "Ms3",
+   "at": "2026-12-07 17:20",
+   "by": "NV005",
+   "kind": "leave",
+   "ref": "Ls3",
+   "text": "Nguyễn Thị Uyên nghỉ Phép năm 14/12 – Thứ Ba, 15/12/2026 (2 ngày). Duyệt bởi Nguyễn Việt, quản lý trực tiếp.",
+   "sample": 1
+  },
+  {
+   "id": "Mmxesm9b0",
+   "at": "2026-12-08 21:27",
+   "by": "owner",
+   "kind": "leave",
+   "ref": "Ls1",
+   "text": "Nguyễn Tấn Hiếu nghỉ Phép năm Thứ Năm, 10/12/2026 (1 ngày). Duyệt bởi Admin cao nhất."
+  },
+  {
+   "id": "Mmxespynz",
+   "at": "2026-12-08 21:29",
+   "by": "owner",
+   "kind": "leave",
+   "ref": "Lmxespwmv",
+   "text": "Nguyễn Việt nghỉ Phép năm Thứ Tư, 09/12/2026 (1 ngày). Duyệt bởi Admin cao nhất."
+  },
+  {
+   "id": "Mmxfh2qc9",
+   "at": "2026-12-09 08:51",
+   "by": "owner",
+   "kind": "leave",
+   "ref": "Lmxfh2f83",
+   "text": "Nguyễn Việt nghỉ Công tác Thứ Năm, 10/12/2026 (1 ngày). Duyệt bởi Admin cao nhất."
+  },
+  {
+   "id": "Mmxfio68c",
+   "at": "2026-12-09 09:36",
+   "by": "owner",
+   "kind": "leave",
+   "ref": "Lmxfinddc",
+   "text": "Nguyễn Tấn Hiếu nghỉ Phép năm Thứ Tư, 16/12/2026 (1 ngày). Duyệt bởi Admin cao nhất."
+  }
+ ],
+ "notes": [
+  {
+   "id": "Nmxevlakx",
+   "to": "NV005",
+   "at": "2026-12-08 22:50",
+   "by": "NV013",
+   "kind": "otreq",
+   "ref": "NV013|2026-12-08",
+   "text": "Đinh Minh Đạt chọn bạn duyệt lệnh OT ngày 08/12, 17:30–22:49 (5 giờ). Lý do: Kịp tiến độ dự án."
+  },
+  {
+   "id": "Nmxfh2qc9",
+   "to": "NV005",
+   "at": "2026-12-09 08:51",
+   "by": "owner",
+   "kind": "ok",
+   "ref": "Lmxfh2f83",
+   "text": "Đơn Công tác Thứ Năm, 10/12/2026 của bạn đã được Admin cao nhất duyệt."
+  },
+  {
+   "id": "Nmxfh5v5t",
+   "to": "NV009",
+   "at": "2026-12-09 08:54",
+   "by": "owner",
+   "kind": "proxy",
+   "ref": "NV009|2026-12-09",
+   "text": "Admin cao nhất đã chấm công hộ bạn ngày 09/12: vào 08:53. Lý do: Quên chấm công."
+  },
+  {
+   "id": "Nmxfio68c",
+   "to": "NV009",
+   "at": "2026-12-09 09:36",
+   "by": "owner",
+   "kind": "ok",
+   "ref": "Lmxfinddc",
+   "text": "Đơn Phép năm Thứ Tư, 16/12/2026 của bạn đã được Admin cao nhất duyệt."
+  }
+ ],
+ "subs": {},
+ "otfeed": [
+  {
+   "id": "Gmxevlakxb3n",
+   "ym": "2026-12",
+   "at": "2026-12-08 22:50",
+   "by": "NV013",
+   "kind": "req",
+   "ref": "NV013|2026-12-08",
+   "text": "Đinh Minh Đạt gửi lệnh OT ngày 08/12, 17:30–22:49 (5 giờ) · việc nội bộ · Lý do: Kịp tiến độ dự án. Người duyệt: Nguyễn Việt, Quản lý chung kiểm tra lại."
+  }
+ ]
+}

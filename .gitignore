@@ -483,3 +483,4 @@ $RECYCLE.BIN/
 
 # local secrets
 src/KDSO.ChamCong.Web/appsettings.Development.json
+**/appsettings.Production.json

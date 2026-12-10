@@ -1,0 +1,814 @@
+{
+ "today": "2026-12-10",
+ "ym": "2026-12",
+ "std": "23",
+ "rows": [
+  {
+   "id": "NV001",
+   "name": "Huỳnh Trọng Nghĩa",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV002",
+   "name": "Lê Văn Hòa",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV003",
+   "name": "Võ Tấn Phúc",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV004",
+   "name": "Lâm Tấn Đạt",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV005",
+   "name": "Nguyễn Việt",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "2",
+    "hrs": "17",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 1,
+    "v": 6,
+    "neg": "",
+    "ph": "17",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {
+     "P": "1",
+     "CT": "1"
+    }
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "<span class=\"dd\">8,5<em class=\"lv\">P</em></span>",
+     "cls": "c-p"
+    },
+    "2026-12-10": {
+     "txt": "<span class=\"dd\">8,5<em class=\"lv\">CT</em></span>",
+     "cls": "c-x"
+    }
+   }
+  },
+  {
+   "id": "NV006",
+   "name": "Hồ Đắc Trường Lộc",
+   "state": "active",
+   "summary": {
+    "cong": "1",
+    "paid": "1",
+    "hrs": "8",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 6,
+    "neg": "",
+    "ph": "0",
+    "adj": 2,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "8",
+     "cls": "c-x"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV007",
+   "name": "Mai San Gin",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV008",
+   "name": "Nguyễn Thị Uyên",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "2",
+    "hrs": "17",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 2,
+    "v": 7,
+    "neg": "",
+    "ph": "17",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {
+     "P": "2"
+    }
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-14": {
+     "txt": "<span class=\"dd\">8,5<em class=\"lv\">P</em></span>",
+     "cls": "c-p"
+    },
+    "2026-12-15": {
+     "txt": "<span class=\"dd\">8,5<em class=\"lv\">P</em></span>",
+     "cls": "c-p"
+    }
+   }
+  },
+  {
+   "id": "NV009",
+   "name": "Nguyễn Tấn Hiếu",
+   "state": "active",
+   "summary": {
+    "cong": "1",
+    "paid": "3",
+    "hrs": "25,5",
+    "otAll": "0",
+    "otWait": "",
+    "late": 1,
+    "p": 2,
+    "v": 6,
+    "neg": "",
+    "ph": "17",
+    "adj": 1,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {
+     "P": "2"
+    }
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "8,5",
+     "cls": "c-m"
+    },
+    "2026-12-10": {
+     "txt": "<span class=\"dd\">8,5<em class=\"lv\">P</em></span>",
+     "cls": "c-p"
+    },
+    "2026-12-16": {
+     "txt": "<span class=\"dd\">8,5<em class=\"lv\">P</em></span>",
+     "cls": "c-p"
+    }
+   }
+  },
+  {
+   "id": "NV010",
+   "name": "Nguyễn Văn Thọ",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV011",
+   "name": "Võ Thị Nhớ",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV012",
+   "name": "Văn Ngọc Linh",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV013",
+   "name": "Đinh Minh Đạt",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "4,5",
+    "late": 1,
+    "p": 0,
+    "v": 6,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "<span class=\"dd\">–<em class=\"pw\">+4,5</em></span>",
+     "cls": "c-h"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV014",
+   "name": "Đặng Hữu Đức",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  },
+  {
+   "id": "NV015",
+   "name": "Nguyễn Văn A",
+   "state": "active",
+   "summary": {
+    "cong": "0",
+    "paid": "0",
+    "hrs": "0",
+    "otAll": "0",
+    "otWait": "",
+    "late": 0,
+    "p": 0,
+    "v": 7,
+    "neg": "",
+    "ph": "0",
+    "adj": 0,
+    "otNo": "0",
+    "conv": "0",
+    "otNet": "0",
+    "lv": {}
+   },
+   "cells": {
+    "2026-12-01": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-02": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-03": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-04": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-07": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-08": {
+     "txt": "·",
+     "cls": "c-miss"
+    },
+    "2026-12-09": {
+     "txt": "·",
+     "cls": "c-miss"
+    }
+   }
+  }
+ ]
+}

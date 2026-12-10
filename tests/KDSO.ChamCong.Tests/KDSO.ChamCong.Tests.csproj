@@ -23,6 +23,7 @@
     <ProjectReference Include="..\..\src\KDSO.ChamCong.Core\KDSO.ChamCong.Core.csproj" />
     <ProjectReference Include="..\..\src\KDSO.ChamCong.Data\KDSO.ChamCong.Data.csproj" />
     <ProjectReference Include="..\..\src\KDSO.ChamCong.Web\KDSO.ChamCong.Web.csproj" />
+    <ProjectReference Include="..\..\src\KDSO.ChamCong.Import\KDSO.ChamCong.Import.csproj" />
   </ItemGroup>
 
 </Project>
