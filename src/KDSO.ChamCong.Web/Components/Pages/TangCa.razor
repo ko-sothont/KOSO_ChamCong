@@ -3,6 +3,7 @@
 @inherits PageBase
 @inject OtService Ot
 @inject AttendanceService Att
+@inject MonthCloseService _closeSvc
 
 <PageTitle>Tăng ca · Chấm công</PageTitle>
 
@@ -54,19 +55,80 @@
     </div>
 
     <h3 class="s">Tổng hợp công tháng</h3>
+    @{ var CL = _close; var adm = Access.IsAdmin(); }
+    <p class="sub" style="margin:-4px 0 10px;font-size:14px">
+        @if (CL != null)
+        {
+            var nse = CL.Rows.Values.Count(r => r.Se.Count > 0);
+            if (nse > 0) { <span class="seb" style="font-size:12.5px;padding:2px 10px">@nse nhân viên đã sửa, chờ kiểm tra</span>@(" ") }
+            <span class="chip ok">Đã chốt</span> <text>Số liệu tính lương chốt lúc @MonthCloseRules.Ft(CL.Close.ClosedAt) theo bảng công nhân viên đã gửi và OT duyệt đến hết @Fmt.Dm(CL.CloseDay).</text>
+            if (adm) { @(" ")<button type="button" class="ghost" style="min-height:30px;padding:0 10px;font-size:13px" @onclick="Reclose">@(_recloseArmed ? "Bấm lần nữa để chốt lại" : "Chốt lại theo dữ liệu hiện tại")</button> }
+        }
+        else
+        {
+            <span class="chip wait">Tạm tính</span> <text>Số liệu đang cập nhật. Sau ngày @Fmt.Dm(_closeDayOf) hệ thống chốt theo bảng công nhân viên đã gửi để tính lương.</text>
+        }
+    </p>
     <div class="scroll"><table class="pay">
-        <thead><tr><th>Nhân viên</th><th>Công làm</th><th>Hưởng lương</th><th>Giờ công</th><th>OT đã duyệt</th><th>OT chờ duyệt</th><th>Giờ âm</th><th title="OT đã duyệt − giờ âm">OT được tính</th><th>Quy đổi OT</th></tr></thead>
+        <thead><tr><th>Nhân viên</th><th>Công làm</th><th>Hưởng lương</th><th>Giờ công</th><th>OT đã duyệt</th><th>OT chờ duyệt</th><th>Giờ âm</th><th title="OT đã duyệt − giờ âm">OT được tính</th><th>Quy đổi OT</th>@if (CL != null && adm) { <th></th> }</tr></thead>
         <tbody>
             @foreach (var row in _grid?.Rows ?? [])
             {
-                var s = row.Summary;
-                <tr><td>@row.Emp.Name</td><td>@Fmt.Num(s.Cong)</td><td><b>@Fmt.Num(s.Paid)</b></td><td>@Fmt.Num(s.Hrs)</td><td>@Fmt.Num(s.OtAll)</td>
-                    <td style="color:var(--amber)">@(s.OtWait > 0 ? Fmt.Num(s.OtWait) : "")</td><td style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td>
-                    <td><b>@Fmt.Num(s.OtNet)</b></td><td>@Fmt.Num(s.Conv)</td></tr>
+                var cr = CL?.Rows.GetValueOrDefault(row.Emp.Id);
+                if (cr != null)
+                {
+                    @* Closed month: payroll reads the frozen month_close_rows. *@
+                    var s = cr.Row;
+                    <tr><td>@row.Emp.Name@if (s.Ed is { Count: > 0 }) {@(" ")<span class="edb" title="Admin đã điều chỉnh sau khi chốt">đã sửa</span>}@if (cr.Se.Count > 0) {@(" ")<span class="seb">NV đã sửa</span>if (adm) {@(" ")<button type="button" class="ghost" style="min-height:26px;padding:0 8px;font-size:12px" @onclick="() => MarkChecked(row.Emp.Id)">Đã kiểm tra</button>}}</td>
+                        <td class="@Ed(cr, "cong").Cls" title="@Ed(cr, "cong").Tip">@Fmt.Num(s.Cong)</td><td class="@Ed(cr, "paid").Cls" title="@Ed(cr, "paid").Tip"><b>@Fmt.Num(s.Paid)</b></td><td class="@Ed(cr, "hrs").Cls" title="@Ed(cr, "hrs").Tip">@Fmt.Num(s.Hrs)</td><td class="@Ed(cr, "otAll").Cls" title="@Ed(cr, "otAll").Tip">@Fmt.Num(s.OtAll)</td>
+                        <td style="color:var(--amber)">@(s.OtWait > 0 ? Fmt.Num(s.OtWait) : "")</td><td class="@Ed(cr, "neg").Cls" title="@Ed(cr, "neg").Tip" style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td>
+                        <td class="@Ed(cr, "otNet").Cls" title="@Ed(cr, "otNet").Tip" style="@(s.NetOt < 0 ? "color:#7b3fb0" : "")"><b>@(s.NetOt < 0 ? "−" + Fmt.Num(-s.NetOt) : Fmt.Num(s.NetOt))</b></td><td>@Fmt.Num(s.Conv)</td>
+                        @if (adm) { <td><button type="button" class="ghost" style="min-height:30px;padding:0 10px;font-size:13px" @onclick="() => OpenCadj(row.Emp.Id)">Sửa</button></td> }</tr>
+                }
+                else
+                {
+                    var s = row.Summary;
+                    <tr><td>@row.Emp.Name</td><td>@Fmt.Num(s.Cong)</td><td><b>@Fmt.Num(s.Paid)</b></td><td>@Fmt.Num(s.Hrs)</td><td>@Fmt.Num(s.OtAll)</td>
+                        <td style="color:var(--amber)">@(s.OtWait > 0 ? Fmt.Num(s.OtWait) : "")</td><td style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td>
+                        <td><b>@Fmt.Num(s.OtNet)</b></td><td>@Fmt.Num(s.Conv)</td>@if (CL != null && adm) { <td><button type="button" class="ghost" style="min-height:30px;padding:0 10px;font-size:13px" @onclick="() => OpenCadj(row.Emp.Id)">Sửa</button></td> }</tr>
+                }
             }
         </tbody>
     </table></div>
+    @if (CL != null && (adm || Access.Full()))
+    {
+        var H = CL.History.Reverse().ToList();
+        <details class="cah"><summary>Lịch sử điều chỉnh số liệu chốt tháng @_month.Month/@_month.Year <small>@H.Count lần</small></summary>
+            @foreach (var h in H)
+            {
+                var ch = MonthCloseService.ParseCh(h.Changes);
+                <div class="cahi"><div><b>@_closeSvc.Who(h.ByEmp)</b> · <time>@MonthCloseRules.Ft(h.At)</time> ·
+                    @if (h.Action == "reclose") { <b>Chốt lại toàn bộ</b> }
+                    else { <b>@(Access.Emp(h.EmployeeId)?.Name ?? h.EmployeeId)</b>@if (h.Action == "staffedit") {@(" ")<span class="seb">NV sửa</span>} else if (h.Action == "checked") {@(" ")<span class="chip ok">đã kiểm tra</span>} }</div>
+                    @if (ch.Count > 0)
+                    {
+                        <ul>@foreach (var c in ch) { <li>@(c.Length > 3 ? c[3] + ": " : "")@MonthCloseRules.FieldName(c[0]): @c[1] → <b>@c[2]</b></li> }</ul>
+                    }
+                    else if (h.Action == "reclose") { <div style="color:var(--mute)">Không có số liệu nào thay đổi.</div> }
+                    <div>Lý do: @h.Reason</div></div>
+            }
+            @if (H.Count == 0) { <div class="cahi" style="color:var(--mute)">Chưa có điều chỉnh nào sau khi chốt.</div> }
+        </details>
+    }
 </div></section>
+
+<dialog id="cadlg"><form class="lf" @onsubmit="SaveCadj" @onsubmit:preventDefault><h3>Điều chỉnh số liệu đã chốt</h3><span class="sub" style="margin:0">@_ca.Sub</span>
+    <div class="eg">
+        @foreach (var f in MonthCloseRules.Fields)
+        {
+            var k = f.Key;
+            <label>@f.Value<input type="number" step="0.5" value="@_ca.Values.GetValueOrDefault(k).ToString(System.Globalization.CultureInfo.InvariantCulture)" @onchange="e => _ca.Values[k] = decimal.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : _ca.Values[k]" /></label>
+        }
+    </div>
+    <label>Lý do điều chỉnh *<textarea @bind="_ca.Why" rows="2" maxlength="300" required placeholder="Ví dụ: Bổ sung 1 ngày công tác 15/12 chưa có đơn"></textarea></label>
+    <label>Căn cứ / chứng từ (không bắt buộc)<input @bind="_ca.Ref" maxlength="200" placeholder="Số quyết định, email xác nhận, đường dẫn tài liệu…" /></label>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("cadlg")'>Huỷ</button><button>Lưu điều chỉnh</button></div></form></dialog>
 
 <dialog id="odlg"><form class="lf" @onsubmit="Send" @onsubmit:preventDefault><h3>Gửi lệnh duyệt OT</h3>
     <span class="sub" style="margin:0">Hạn gửi lệnh: hết ngày @_reqDay tháng sau. Hạn duyệt: hết ngày @_closeDay tháng sau.</span>
@@ -119,7 +181,7 @@
         public string? Why { get; set; }
     }
 
-    protected override string[] WatchTables => ["attendance", "ot_requests"];
+    protected override string[] WatchTables => ["attendance", "ot_requests", "month_closes"];
 
     protected override async Task ReloadAsync()
     {
@@ -130,7 +192,80 @@
         _rows = await Ot.ListAsync(ym);
         _feed = await Ot.FeedAsync(ym);
         _grid = await Att.GetMonthAsync(ym);
+        _close = await _closeSvc.CloseAsync(ym);
+        _closeDayOf = await _closeSvc.CloseDayAsync(ym);
     }
+
+    // ===== Closed month (T2): reference paystat, openCadj, reclose, data-sechk =====
+    private CloseView? _close;
+    private DateTime _closeDayOf;
+    private bool _recloseArmed;
+    private CadjForm _ca = new();
+
+    private sealed class CadjForm
+    {
+        public string Emp { get; set; } = "";
+        public string Sub { get; set; } = "";
+        public Dictionary<string, decimal> Values { get; } = new();
+        public string Why { get; set; } = "";
+        public string? Ref { get; set; }
+    }
+
+    /// <summary>Reference ED(): blue = changed by the employee while reopened, amber = adjusted by the Admin.</summary>
+    private (string Cls, string? Tip) Ed(CloseRowView r, string f)
+    {
+        if (r.Se.TryGetValue(f, out var se))
+            return ("sed", $"Nhân viên sửa khi được mở lại: {se.Old} → {Fmt.Num(r.Row.Get(f))} ({At(se.At)}). Chờ Admin kiểm tra");
+        if (r.Row.Ed?.TryGetValue(f, out var ed) == true)
+            return ("edt", $"Đã điều chỉnh từ {ed.Old} · {_closeSvc.Who(ed.By)} {At(ed.At)} · {ed.Why}");
+        return ("", null);
+    }
+
+    private static string At(string stamp) => stamp.Length >= 16 ? $"{stamp[11..16]} · {stamp[8..10]}/{stamp[5..7]}" : stamp;
+
+    private async Task OpenCadj(string empId)
+    {
+        if (_close == null) return;
+        Error = null;
+        var row = _close.Rows.GetValueOrDefault(empId)?.Row
+                  ?? CloseRow.From(_grid!.Rows.First(r => r.Emp.Id == empId).Summary, "", true);
+        _ca = new CadjForm
+        {
+            Emp = empId,
+            Sub = $"{Access.Emp(empId)?.Name ?? empId} · tháng {_month.Month}/{_month.Year}. Chỉ sửa ô cần điều chỉnh; mọi thay đổi được lưu vào lịch sử.",
+        };
+        foreach (var f in MonthCloseRules.Fields) _ca.Values[f.Key] = Math.Round(row.Get(f.Key), 2);
+        await ShowDialog("cadlg");
+    }
+
+    private async Task SaveCadj()
+    {
+        var f = _ca;
+        if (await Run(() => _closeSvc.AdjustAsync(f.Emp, Fmt.Ym(_month), f.Values, f.Why, f.Ref), $"Đã điều chỉnh số liệu chốt của {Access.Emp(f.Emp)?.Name ?? f.Emp}"))
+            await CloseDialog("cadlg");
+    }
+
+    /// <summary>Reference: first click arms the button ("Bấm lần nữa để chốt lại"), the second re-closes.</summary>
+    private async Task Reclose()
+    {
+        if (!_recloseArmed)
+        {
+            _recloseArmed = true;
+            _ = DisarmLater();
+            return;
+        }
+        _recloseArmed = false;
+        await Run(() => _closeSvc.RecloseAsync(Fmt.Ym(_month)), $"Đã chốt lại số liệu tháng {_month.Month}/{_month.Year}");
+    }
+
+    private async Task DisarmLater()
+    {
+        await Task.Delay(3000);
+        if (_recloseArmed) { _recloseArmed = false; await InvokeAsync(StateHasChanged); }
+    }
+
+    private Task MarkChecked(string empId) =>
+        Run(() => _closeSvc.MarkCheckedAsync(empId, Fmt.Ym(_month)), $"Đã đánh dấu kiểm tra phần sửa của {Access.Emp(empId)?.Name ?? empId}");
 
     private Task Move(int k) => Guard(() => { _month = _month.AddMonths(k); return ReloadAsync(); });
 

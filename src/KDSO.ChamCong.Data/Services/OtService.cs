@@ -55,6 +55,8 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         if (ctx.Today > AttendanceRules.NextMonthDay(day, ctx.Settings.OtReqDay))
             throw new InvalidOperationException("Đã quá hạn gửi lệnh OT cho tháng này");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do tăng ca");
+        if (!access.IsAdmin() && await access.MonthLockedAsync(empId, day))
+            throw new InvalidOperationException("Bảng công tháng này đã gửi và khoá");
         var choices = await ApproverChoicesAsync(empId, projectId);
         if (approverId != null && choices.All(c => c.EmpId != approverId) && !(access.Emp(approverId)?.IsAdmin ?? false))
             throw new InvalidOperationException("Người duyệt không hợp lệ");
@@ -73,6 +75,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = "req", Ref = empId + "|" + day.ToString("yyyy-MM-dd"), Text = text });
         FeedService.Notify(db, approverId, me, "ot", text + ", chờ bạn duyệt", empId + "|" + day.ToString("yyyy-MM-dd"));
         await db.SaveChangesAsync();
+        await MonthCloseService.SyncReopenAsync(db, access, att, empId, day);
         Publish(empId, day, approverId);
     }
 
@@ -103,6 +106,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = approve ? "ok" : "no", Ref = empId + "|" + day.ToString("yyyy-MM-dd"), Text = text });
         FeedService.Notify(db, empId, me, approve ? "ot_ok" : "ot_no", text);
         await db.SaveChangesAsync();
+        await MonthCloseService.SyncReopenAsync(db, access, att, empId, day);
         Publish(empId, day, empId);
     }
 

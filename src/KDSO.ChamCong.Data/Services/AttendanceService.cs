@@ -120,10 +120,13 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         access.Demand(empId != me, "Không chấm công hộ cho chính mình");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do chấm công hộ");
         if (day.Date > access.Clock.Today) throw new InvalidOperationException("Không chấm công cho ngày tương lai");
+        await using var tx = await db.Database.BeginTransactionAsync();
         await SaveTimesAsync(empId, day.Date, @in, @out, reason.Trim(), "proxy");
         var who = access.Emp(me)?.Name ?? "Admin";
         FeedService.Notify(db, empId, me, "proxy", $"{who} đã chấm công hộ ngày {Fmt.Dmy(day)}: {Span(@in, @out)} · {reason.Trim()}");
         await db.SaveChangesAsync();
+        await MonthCloseService.SyncReopenAsync(db, access, this, empId, day);
+        await tx.CommitAsync();
         notifier.Publish(new ChangeEvent("attendance", empId, day.Date));
         notifier.Publish(new ChangeEvent("notifications", empId, null));
     }
@@ -139,15 +142,22 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do sửa giờ");
         if (day.Date > access.Clock.Today) throw new InvalidOperationException("Không sửa giờ cho ngày tương lai");
         if (self && !access.IsAdmin() && await access.MonthLockedAsync(empId, day))
-            throw new InvalidOperationException("Tháng đã khoá, không sửa được. Liên hệ Admin để mở lại.");
-        await SaveTimesAsync(empId, day.Date, @in, @out, reason.Trim(), "edit");
+            throw new InvalidOperationException("Bảng công tháng này đã gửi và khoá. Cần sửa hãy liên hệ Admin");
+        await using var tx = await db.Database.BeginTransactionAsync();
+        var prev = await db.Attendance.AsNoTracking().FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == day.Date);
+        var r = await SaveTimesAsync(empId, day.Date, @in, @out, reason.Trim(), "edit");
+        // Reference: a staff edit while the month is reopened marks the cell (rse, blue border) for the Admin to check.
+        if (!access.IsAdmin() && await access.ActiveReopenAsync(empId, Fmt.Ym(day)) != null)
+            r.StaffEdit = MonthCloseService.StaffEditJson(prev, me, access.Clock.Now, await RuleContextAsync());
         if (!self)
             FeedService.Notify(db, empId, me, "edit", $"{access.Emp(me)?.Name ?? "Admin"} đã sửa giờ ngày {Fmt.Dmy(day)}: {Span(@in, @out)} · {reason.Trim()}");
         await db.SaveChangesAsync();
+        await MonthCloseService.SyncReopenAsync(db, access, this, empId, day);
+        await tx.CommitAsync();
         notifier.Publish(new ChangeEvent("attendance", empId, day.Date));
     }
 
-    private async Task SaveTimesAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason, string kind)
+    private async Task<Attendance> SaveTimesAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason, string kind)
     {
         Validate(@in, @out);
         var r = await db.Attendance.FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == day);
@@ -162,6 +172,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
             Id = Guid.NewGuid(), EmployeeId = empId, WorkDate = day, Kind = kind,
             FromText = from, ToText = Span(@in, @out), Reason = reason, ByEmp = access.MeEmp(), At = DateTimeOffset.UtcNow,
         });
+        return r;
     }
 
     public string OffWhy(string empId, DateTime d)
@@ -230,6 +241,8 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
                         tip.Add((lt.TryGetValue(rec.Status!, out var t) ? t.Name : rec.Status == "L" ? "Lễ" : rec.Status == "V" ? "Vắng" : rec.Status!)
                                 + (rec.LeavePart is "am" or "pm" or "half" ? " (nửa ngày)" : ""));
                     if (rec.CheckIn != null) tip.Add($"{Fmt.Hm(rec.CheckIn)}{(rec.CheckOut != null ? "–" + Fmt.Hm(rec.CheckOut) : "")}");
+                    if (MonthCloseService.ParseStaffEdit(rec.StaffEdit) is { } se)
+                        tip.Add($"Nhân viên sửa khi được mở lại ({se.Ft}), trước đó: {se.From} — chờ Admin kiểm tra");
                     if (c?.Neg > 0) tip.Add($"Giờ âm −{Fmt.Num(c.Neg)} giờ ({ctx.LeaveTypeOf(rec.Status)?.Name}{(rec.LeavePart == "am" ? ", buổi sáng" : rec.LeavePart == "pm" ? ", buổi chiều" : "")})");
                     if (c?.Mk > 0) tip.Add($"Vào muộn {c.LateRaw} phút, đã làm bù {c.Mk} phút sau giờ ra");
                     var wk = AttendanceRules.WeekText(c, ctx); if (wk != "") tip.Add(wk);
@@ -264,6 +277,33 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
             StdDays = days.Sum(d => AttendanceRules.Shift(d, ctx)?.Weight ?? 0),
             AnyNegativeType = lt.Values.Any(t => t.Negative),
         };
+    }
+
+    /// <summary>
+    /// Month summaries (reference summary) for the given employees, without a visibility check:
+    /// used by month close (snapshot, reopen sync) which runs as the system. dbx = the caller's context, so the
+    /// summary sees the caller's uncommitted changes inside its transaction.
+    /// </summary>
+    internal async Task<Dictionary<string, MonthSummary>> SummariesAsync(AppDbContext dbx, IReadOnlyCollection<string> ids, string ym, RuleContext ctx)
+    {
+        var (y, m) = MonthCloseRules.ParseYm(ym);
+        var days = AttendanceRules.MonthDays(y, m);
+        var first = days[0];
+        var last = days[^1];
+        var recs = await dbx.Attendance.AsNoTracking().Include(a => a.Ot)
+            .Where(a => ids.Contains(a.EmployeeId) && a.WorkDate >= first && a.WorkDate <= last).ToListAsync();
+        var adjs = await dbx.AttendanceAdjustments.AsNoTracking()
+            .Where(a => ids.Contains(a.EmployeeId) && a.WorkDate >= first && a.WorkDate <= last)
+            .GroupBy(a => new { a.EmployeeId, a.WorkDate }).Select(g => new { g.Key.EmployeeId, g.Key.WorkDate, N = g.Count() })
+            .ToListAsync();
+        var res = new Dictionary<string, MonthSummary>();
+        foreach (var id in ids)
+        {
+            var inputs = recs.Where(r => r.EmployeeId == id).ToDictionary(r => r.WorkDate,
+                r => ToInput(r, adjs.FirstOrDefault(a => a.EmployeeId == id && a.WorkDate == r.WorkDate)?.N ?? 0));
+            res[id] = AttendanceRules.Summary(d => inputs.TryGetValue(d, out var r) ? r : null, days, d => OffWhy(id, d), ctx);
+        }
+        return res;
     }
 
     /// <summary>Today for every visible active employee (cards and KPI of tab Chấm công).</summary>

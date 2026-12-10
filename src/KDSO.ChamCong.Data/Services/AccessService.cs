@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using KDSO.ChamCong.Core.Entities;
+using KDSO.ChamCong.Core.Rules;
 using Microsoft.EntityFrameworkCore;
 
 namespace KDSO.ChamCong.Data.Services;
@@ -8,6 +9,12 @@ namespace KDSO.ChamCong.Data.Services;
 public interface IUserContext
 {
     Task<ClaimsPrincipal> GetUserAsync();
+}
+
+/// <summary>No signed-in user: background jobs (month auto close) running as the system.</summary>
+public sealed class SystemUserContext : IUserContext
+{
+    public Task<ClaimsPrincipal> GetUserAsync() => Task.FromResult(new ClaimsPrincipal(new ClaimsIdentity()));
 }
 
 /// <summary>"Today" and "now" in Asia/Bangkok.</summary>
@@ -128,25 +135,50 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     }
 
     /// <summary>
-    /// Reference locked(): staff month is locked once submitted or after sub_day of the next month,
-    /// unless reopened (until_date not passed, not closed early).
+    /// Reference locked(): the employee's month is locked once submitted ('sent') or after sub_day of the next
+    /// month ('auto'), and (schema month_locked) once the month is closed; unless the Admin reopened it for this
+    /// employee and the reopen is still running (today &lt;= until_date, not closed early with "Đóng ngay").
     /// </summary>
     public async Task<bool> MonthLockedAsync(string empId, DateTime day)
     {
         await _gate.WaitAsync();
-        try { return await MonthLockedCoreAsync(empId, day); } finally { _gate.Release(); }
+        try
+        {
+            var ym = day.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture);
+            var st = await SubStateCoreAsync(empId, ym);
+            if (st.St == "reopen") return false;
+            return st.Locked || await db.MonthCloses.AsNoTracking().AnyAsync(c => c.Ym == ym);
+        }
+        finally { _gate.Release(); }
     }
 
-    private async Task<bool> MonthLockedCoreAsync(string empId, DateTime day)
+    /// <summary>Reference subInfo for one employee and month.</summary>
+    public async Task<SubState> SubStateAsync(string empId, string ym)
     {
-        var ym = day.ToString("yyyy-MM");
+        await _gate.WaitAsync();
+        try { return await SubStateCoreAsync(empId, ym); } finally { _gate.Release(); }
+    }
+
+    /// <summary>The running reopen of an employee's month (not expired, not closed early), or null.</summary>
+    public async Task<MonthReopen?> ActiveReopenAsync(string empId, string ym)
+    {
+        await _gate.WaitAsync();
+        try { return await ActiveReopenCoreAsync(empId, ym); } finally { _gate.Release(); }
+    }
+
+    private async Task<MonthReopen?> ActiveReopenCoreAsync(string empId, string ym)
+    {
         var today = clock.Today;
         var ro = await db.MonthReopens.AsNoTracking().FirstOrDefaultAsync(r => r.EmployeeId == empId && r.Ym == ym);
-        if (ro != null && ro.ClosedEarlyAt == null && today <= ro.UntilDate) return false;
-        if (await db.MonthSubmissions.AnyAsync(s => s.EmployeeId == empId && s.Ym == ym)) return true;
+        return ro != null && ro.ClosedEarlyAt == null && today <= ro.UntilDate ? ro : null;
+    }
+
+    private async Task<SubState> SubStateCoreAsync(string empId, string ym)
+    {
+        var ro = await ActiveReopenCoreAsync(empId, ym);
+        var sub = await db.MonthSubmissions.AsNoTracking().FirstOrDefaultAsync(s => s.EmployeeId == empId && s.Ym == ym);
         var settings = await db.CompanySettings.AsNoTracking().FirstAsync();
-        var first = new DateTime(day.Year, day.Month, 1).AddMonths(1);
-        var deadline = first.AddDays(Math.Min(settings.SubDay, DateTime.DaysInMonth(first.Year, first.Month)) - 1);
-        return today > deadline;
+        // An automatic submission (written at close) counts as "Hệ thống tự gửi", not as sent by the employee.
+        return MonthCloseRules.SubInfo(ym, clock.Today, settings.SubDay, settings.SubFrom, sub is { Auto: false }, ro?.UntilDate);
     }
 }

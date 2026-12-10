@@ -1,0 +1,61 @@
+@* Detailed monthly sheet of one employee (reference openSheet). Printed with the browser ("In / lưu PDF"). *@
+@if (V != null)
+{
+    var e = V.Emp;
+    var s = V.S;
+    var si = V.St;
+    var otNet = s.NetOt;
+    <h3>Bảng công tháng @int.Parse(V.Ym[5..7])/@V.Ym[..4] · @e.Name</h3>
+    <div class="tsh"><span>Mã <b>@e.Id</b></span>
+        @if (!string.IsNullOrEmpty(e.JobTitle)) { <span>Chức danh <b>@e.JobTitle</b></span> }
+        @if (!string.IsNullOrEmpty(e.Dept)) { <span>Bộ phận <b>@e.Dept</b></span> }
+        <span>Trạng thái <b>@MonthCloseRules.StateNames[si.St]</b>@if (V.Sub != null) {<text> · gửi lúc </text><b>@Ict(V.Sub.SubmittedAt).ToString("HH:mm dd/MM/yyyy", Inv)</b>} else if (si.St == "auto") {<text> · hệ thống tự gửi sau @Fmt.Dm(si.Dl)</text>}</span>
+        @if (V.Close != null)
+        {
+            <span><b style="color:#1b7f3b">Đã chốt tính lương</b> @MonthCloseRules.Ft(V.Close.ClosedAt)@if (s.Ed is { Count: > 0 }) {<text> · </text><b style="color:var(--amber)">Admin đã điều chỉnh: @string.Join(", ", s.Ed.Select(kv => $"{MonthCloseRules.FieldName(kv.Key)} {kv.Value.Old}→{Fmt.Num(s.Get(kv.Key))}"))</b>}</span>
+        }
+        <span>@V.ShiftText</span></div>
+    <div class="tsk"><div><b>@Fmt.Num(s.Cong)</b><small>Công làm (ngày)</small></div><div><b>@Fmt.Num(s.Paid)</b><small>Công hưởng lương</small></div><div><b>@Fmt.Num(s.Hrs)</b><small>Tổng giờ công</small></div><div><b>@Fmt.Num(s.Ph)</b><small>Giờ nghỉ hưởng lương</small></div>
+        @if (s.Neg != 0) { <div><b style="color:#7b3fb0">−@Fmt.Num(s.Neg)</b><small>Giờ âm</small></div> }
+        <div><b style="color:#1b7f3b">@Fmt.Num(s.OtAll)</b><small>OT đã duyệt</small></div><div><b>@(otNet < 0 ? "−" : "")@Fmt.Num(Math.Abs(otNet))</b><small>OT được tính</small></div>
+        @if (s.OtWait != 0) { <div><b style="color:var(--amber)">@Fmt.Num(s.OtWait)</b><small>OT chờ duyệt</small></div> }
+        <div><b class="@(s.Late > 0 ? "bad" : "")">@Fmt.Num(s.Late)</b><small>Lần đi muộn</small></div><div><b>@Fmt.Num(s.V)</b><small>Vắng</small></div></div>
+    <div style="font-size:13.5px;margin:-4px 0 10px">Nghỉ trong tháng:
+        @{ var lv = s.Lv.Where(kv => kv.Value != 0).ToList(); }
+        @if (lv.Count == 0) { <text>không</text> }
+        @for (var i = 0; i < lv.Count; i++)
+        {
+            var kv = lv[i];
+            @(i > 0 ? " · " : "")<text>@(LeaveNames.GetValueOrDefault(kv.Key) ?? kv.Key): </text><b>@Fmt.Num(kv.Value)</b>
+        }
+    </div>
+    <div class="tsw"><table class="tst"><thead><tr><th>Ngày</th><th>Vào</th><th>Ra</th><th>Giờ làm</th><th>Nghỉ</th><th>Giờ nghỉ HL</th><th>Giờ âm</th><th>OT</th><th>Trạng thái OT</th><th>Dự án · giờ</th><th>Ghi chú</th></tr></thead>
+        <tbody>
+            @foreach (var d in V.Days)
+            {
+                <tr class="@(d.Off ? "off" : "")"><td>@Fmt.Wd[(int)d.Day.DayOfWeek] @Fmt.Dm(d.Day)</td><td class="n">@d.In</td><td class="n">@d.Out</td><td class="n">@d.Work</td><td>@d.Leave</td><td class="n">@d.Ph</td><td class="n ng">@d.Neg</td>
+                    <td class="n @d.OtCls">@d.Ot</td><td>@d.OtState</td>
+                    <td>@for (var i = 0; i < d.Alloc.Count; i++) { if (i > 0) { <br /> } <text>@d.Alloc[i].Name </text><small>@(Fmt.Num(d.Alloc[i].H))h</small> }</td>
+                    <td>@for (var i = 0; i < d.Notes.Count; i++) { if (i > 0) { <br /> } if (d.Notes[i].Bad) { <span class="bad">@d.Notes[i].Text</span> } else { @d.Notes[i].Text } }</td></tr>
+            }
+        </tbody>
+        <tfoot><tr><td colspan="3">Tổng</td><td class="n">@Fmt.Num(s.Mins / 60m)</td><td></td><td class="n">@Fmt.Num(s.Ph)</td><td class="n ng">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td><td class="n">@Fmt.Num(s.OtAll + s.OtWait)</td><td></td><td></td><td></td></tr></tfoot></table></div>
+    @if (V.History.Count > 0)
+    {
+        <div class="tshist"><h4>Lịch sử bảng công</h4>
+            @foreach (var h in V.History)
+            {
+                <div><time>@MonthCloseRules.Ft(h.At)</time><span><b>@h.T</b> · @h.Who@if (h.D != "") {<br /><small>@h.D</small>}</span></div>
+            }
+        </div>
+    }
+}
+
+@code {
+    [Parameter] public SheetView? V { get; set; }
+    /// <summary>Leave type names by code (reference LV).</summary>
+    [Parameter] public IReadOnlyDictionary<string, string> LeaveNames { get; set; } = new Dictionary<string, string>();
+
+    private static readonly System.Globalization.CultureInfo Inv = System.Globalization.CultureInfo.InvariantCulture;
+    private static DateTimeOffset Ict(DateTimeOffset t) => t.ToOffset(TimeSpan.FromHours(7));
+}

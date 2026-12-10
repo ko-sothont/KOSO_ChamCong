@@ -68,6 +68,8 @@ builder.Services.AddScoped<AttendanceService>();
 builder.Services.AddScoped<LeaveService>();
 builder.Services.AddScoped<OtService>();
 builder.Services.AddScoped<EmployeeService>();
+builder.Services.AddScoped<MonthCloseService>();
+builder.Services.AddHostedService<MonthCloseWorker>();
 
 var app = builder.Build();
 

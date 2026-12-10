@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @inherits PageBase
 @inject AttendanceService Att
+@inject MonthCloseService Close
 
 <PageTitle>Bảng công · Chấm công</PageTitle>
 
@@ -12,6 +13,10 @@
         <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>
         <span class="sp"></span>
     </div>
+    @if (_close != null)
+    {
+        <p class="sub" style="margin:-4px 0 10px;font-size:14px"><span class="chip ok">Đã chốt</span> Số liệu tính lương chốt lúc @MonthCloseRules.Ft(_close.Close.ClosedAt) theo bảng công nhân viên đã gửi và OT duyệt đến hết @Fmt.Dm(_close.CloseDay).</p>
+    }
     <div class="legend"><span><i class="c-x" style="width:auto;padding:0 4px">8</i>Số giờ công, làm tròn xuống 30 phút</span><span><i class="c-ng" style="width:auto;padding:0 4px">−4</i>Giờ âm (nghỉ điều chỉnh)</span><span><i style="box-shadow:inset 0 0 0 2px #3b82f6;background:light-dark(#dbeafe,#14284a)">8</i>Nhân viên sửa khi được mở lại</span><span><i style="width:auto;padding:0 4px;color:#1b7f3b;font-style:normal;font-weight:700">+2</i>OT đã duyệt</span><span><i style="width:auto;padding:0 4px;color:var(--amber);font-style:normal;font-weight:700">+2</i>OT chờ duyệt</span><span><i class="c-m" style="width:auto;padding:0 4px">7,5</i>Có đi muộn</span><span><i class="c-h" style="width:auto;padding:0 4px">4,5</i>Chưa đủ công</span><span><i class="c-p">P</i>Phép năm</span><span><i class="c-x">CT</i>Công tác</span><span><i class="c-p">O</i>Ốm</span><span><i class="c-p">K</i>Không lương</span><span><i class="c-l">L</i>Lễ</span><span><i class="c-v">V</i>Vắng</span><span><i class="c-h">½P</i>Nửa ngày phép</span><span><i class="c-w">•</i>Chưa ra ca</span><span><i class="c-o">+</i>Làm ngày nghỉ</span><span><i style="box-shadow:inset 0 0 0 2px var(--amber);background:light-dark(#fff3d6,#3a2a0c)">8</i>Nhân viên tự sửa giờ</span><span><i style="box-shadow:inset 0 0 0 2px #8b5cf6;background:light-dark(#efe9ff,#271c46)">8</i>Quản lý / Admin sửa hoặc chấm hộ</span></div>
     @if (_grid != null)
     {
@@ -29,6 +34,7 @@
                 @foreach (var row in _grid.Rows)
                 {
                     var s = row.Summary;
+                    var cr = _close?.Rows.GetValueOrDefault(row.Emp.Id);
                     <tr><th class="nm">@row.Emp.Name @if (row.EmpState != "active") {<span class="esb @row.EmpState">@(row.EmpState == "left" ? "Nghỉ việc" : "Tạm nghỉ")</span>}</th>
                         @foreach (var cell in row.Cells)
                         {
@@ -40,10 +46,22 @@
                                 else if (cell.OffWhy != "" && cell.HasShift) { <span class="offd">–</span> }
                             </td>
                         }
+                        @if (cr != null)
+                        {
+                            @* Closed month: the frozen numbers (month_close_rows) are the official ones. *@
+                            var cv = cr.Row;
+                            <td class="n @Ed(cr, "cong").Cls" title="@Ed(cr, "cong").Tip">@Fmt.Num(cv.Cong)</td><td class="n k @Ed(cr, "paid").Cls" title="@Ed(cr, "paid").Tip">@Fmt.Num(cv.Paid)</td><td class="n @Ed(cr, "hrs").Cls" title="@Ed(cr, "hrs").Tip">@Fmt.Num(cv.Hrs)</td>
+                            <td class="n @Ed(cr, "otAll").Cls" title="@Ed(cr, "otAll").Tip">@Fmt.Num(cv.OtAll)@if (cv.OtWait > 0) {<small style="color:var(--amber)"> +@Fmt.Num(cv.OtWait)</small>}</td>
+                            <td class="n @Ed(cr, "late").Cls" title="@Ed(cr, "late").Tip">@Fmt.Num(cv.Late)</td><td class="n">@Fmt.Num(cv.P)</td><td class="n @Ed(cr, "v").Cls" title="@Ed(cr, "v").Tip">@Fmt.Num(cv.V)</td>
+                            @if (_grid.AnyNegativeType) { <td class="n @Ed(cr, "neg").Cls" title="@Ed(cr, "neg").Tip" style="color:#7b3fb0">@(cv.Neg != 0 ? "−" + Fmt.Num(cv.Neg) : "")</td> }
+                        }
+                        else
+                        {
                         <td class="n">@Fmt.Num(s.Cong)</td><td class="n k">@Fmt.Num(s.Paid)</td><td class="n">@Fmt.Num(s.Hrs)</td>
                         <td class="n">@Fmt.Num(s.OtAll)@if (s.OtWait > 0) {<small style="color:var(--amber)"> +@Fmt.Num(s.OtWait)</small>}</td>
                         <td class="n">@s.Late</td><td class="n">@Fmt.Num(s.P)</td><td class="n">@Fmt.Num(s.V)</td>
                         @if (_grid.AnyNegativeType) { <td class="n" style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td> }
+                        }
                     </tr>
                 }
             </tbody>
@@ -67,7 +85,21 @@
             </table>
         </details>
     }
+    @* ===== Month submission / close (T2) ===== *@
+    <MonthSubPanel Ym="@Fmt.Ym(_month)" Today="@Access.Clock.Today" My="_my" All="_all"
+                   OnSubmit="SubmitMonth" OnRemind="RemindOt" OnSheet="OpenSheet" OnReopen="OpenReopen" OnRoClose="CloseReopen" />
 </div></section>
+
+<dialog id="tsdlg" class="wide ts"><TimesheetView V="_sheet" LeaveNames="_leaveNames" />
+    <div class="btns noprint"><button type="button" class="ghost" @onclick="PrintSheet">In / lưu PDF</button><button type="button" @onclick='() => CloseDialog("tsdlg")'>Đóng</button></div></dialog>
+
+<dialog id="rodlg"><form class="lf" @onsubmit="SaveReopen" @onsubmit:preventDefault><h3>Mở lại bảng công cho nhân viên sửa</h3><span class="sub" style="margin:0">@_ro.Sub</span>
+    <label>Cho sửa đến hết ngày<input type="date" @bind="_ro.Until" min="@Access.Clock.Today.ToString("yyyy-MM-dd")" required /></label>
+    <label>Lý do mở lại *<textarea @bind="_ro.Why" rows="2" maxlength="300" required placeholder="Ví dụ: Nhân viên quên khai đơn công tác 15/12"></textarea></label>
+    <div class="bal"><div>Nhân viên được thông báo và sửa trực tiếp công các ngày trong tháng đến hết hạn; hết hạn bảng công tự khoá lại. Không cần gửi lại.</div>
+        @if (_close != null) { <div><b>Tháng này đã chốt.</b> Mỗi lần nhân viên sửa, số liệu chốt của người này tự cập nhật và ghi vào lịch sử điều chỉnh.</div> }</div>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("rodlg")'>Huỷ</button><button>Mở lại cho sửa</button></div></form></dialog>
 
 <dialog id="eddlg"><form class="lf" @onsubmit="SaveEdit" @onsubmit:preventDefault>
     <h3>Sửa giờ ngày @Fmt.Dmy(_ed.Day)</h3>
@@ -100,6 +132,7 @@
         if (_month == default) { var t = Access.Clock.Today; _month = new DateTime(t.Year, t.Month, 1); }
         _grid = await Att.GetMonthAsync(Fmt.Ym(_month));
         await LoadLog();
+        await LoadCloseAsync();
     }
 
     private async Task LoadLog() =>
@@ -132,4 +165,96 @@
         if (await Run(() => Att.EditAsync(_ed.Emp, _ed.Day, _ed.In?.ToTimeSpan(), _ed.Out?.ToTimeSpan(), _ed.Reason), "Đã lưu giờ công"))
             await CloseDialog("eddlg");
     }
+}
+
+@code {
+    // ===== Month submission / close (T2): reference renderSub, openSheet, openReopen, closed rows =====
+    private CloseView? _close;
+    private MySubView? _my;
+    private IReadOnlyList<SubRow>? _all;
+    private SheetView? _sheet;
+    private IReadOnlyDictionary<string, string> _leaveNames = new Dictionary<string, string>();
+    private ReopenForm _ro = new();
+
+    private sealed class ReopenForm
+    {
+        public string Emp { get; set; } = "";
+        public string Sub { get; set; } = "";
+        public DateTime Until { get; set; }
+        public string Why { get; set; } = "";
+    }
+
+    protected override string[] WatchTables => ["attendance", "ot_requests", "leave_requests", "month_closes"];
+
+    private async Task LoadCloseAsync()
+    {
+        var ym = Fmt.Ym(_month);
+        _close = await Close.CloseAsync(ym);
+        _my = await Close.MyAsync(ym);
+        _all = Access.IsAdmin() ? await Close.AllAsync(ym) : null;
+        if (_grid != null)
+        {
+            var n = _grid.Ctx.LeaveTypes.Values.ToDictionary(t => t.Code, t => t.Name);
+            n.TryAdd("L", "Lễ");
+            _leaveNames = n;
+        }
+    }
+
+    /// <summary>Reference ED(): blue = changed by the employee while reopened, amber = adjusted by the Admin.</summary>
+    private (string Cls, string? Tip) Ed(CloseRowView r, string f)
+    {
+        if (r.Se.TryGetValue(f, out var se))
+            return ("sed", $"Nhân viên sửa khi được mở lại: {se.Old} → {Fmt.Num(r.Row.Get(f))} ({At(se.At)}). Chờ Admin kiểm tra");
+        if (r.Row.Ed?.TryGetValue(f, out var ed) == true)
+            return ("edt", $"Đã điều chỉnh từ {ed.Old} · {Close.Who(ed.By)} {At(ed.At)} · {ed.Why}");
+        return ("", null);
+    }
+
+    /// <summary>Reference fT on a "yyyy-MM-dd HH:mm" stamp.</summary>
+    private static string At(string stamp) => stamp.Length >= 16 ? $"{stamp[11..16]} · {stamp[8..10]}/{stamp[5..7]}" : stamp;
+
+    private Task SubmitMonth(bool ok)
+    {
+        var ym = Fmt.Ym(_month);
+        return Run(() => Close.SubmitAsync(ym, ok), $"Đã gửi bảng công tháng {_month.Month}/{_month.Year}");
+    }
+
+    private async Task RemindOt(DateTime day)
+    {
+        string? msg = null;
+        if (await Run(async () => msg = await Close.RemindOtAsync(day)) && msg != null) Toaster?.Show(msg);
+    }
+
+    private Task OpenSheet(string empId) => Guard(async () =>
+    {
+        _sheet = await Close.SheetAsync(empId, Fmt.Ym(_month));
+        await ShowDialog("tsdlg");
+    });
+
+    private async Task PrintSheet() => await JS.InvokeVoidAsync("print");
+
+    private async Task OpenReopen(string empId)
+    {
+        Error = null;
+        var row = _all?.FirstOrDefault(r => r.Emp.Id == empId);
+        if (row == null) return;
+        _ro = new ReopenForm
+        {
+            Emp = empId, Until = Access.Clock.Today.AddDays(2),
+            Sub = $"{row.Emp.Name} · bảng công tháng {_month.Month}/{_month.Year} · hiện {MonthCloseRules.StateNames[row.St.St]}"
+                  + (row.Sub is { Auto: false } s ? $" lúc {MonthCloseRules.Ft(s.SubmittedAt)}" : ""),
+        };
+        await ShowDialog("rodlg");
+    }
+
+    private async Task SaveReopen()
+    {
+        var f = _ro;
+        var name = Access.Emp(f.Emp)?.Name ?? f.Emp;
+        if (await Run(() => Close.ReopenAsync(f.Emp, Fmt.Ym(_month), f.Until, f.Why), $"Đã mở lại bảng công cho {name} đến hết {Fmt.Dm(f.Until)}"))
+            await CloseDialog("rodlg");
+    }
+
+    private Task CloseReopen(string empId) =>
+        Run(() => Close.CloseReopenAsync(empId, Fmt.Ym(_month)), $"Đã đóng quyền sửa của {Access.Emp(empId)?.Name ?? empId}");
 }

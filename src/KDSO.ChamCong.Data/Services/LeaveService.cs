@@ -143,6 +143,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         });
         FeedService.Notify(db, l.EmployeeId, access.MeEmp(), "leave_ok", $"Đơn nghỉ {type.Name} {Range(l)} đã được duyệt", l.Id.ToString());
         await db.SaveChangesAsync();
+        await SyncMonthsAsync(l);
         await tx.CommitAsync();
         Publish(l);
     }
@@ -179,8 +180,16 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         Decide(l, "revoked", reason.Trim());
         FeedService.Notify(db, l.EmployeeId, access.MeEmp(), "leave_rv", $"Đơn nghỉ {Range(l)} đã bị thu hồi: {reason.Trim()}", l.Id.ToString());
         await db.SaveChangesAsync();
+        await SyncMonthsAsync(l);
         await tx.CommitAsync();
         Publish(l);
+    }
+
+    /// <summary>Closed rows follow the change while the month is reopened for the employee (syncReopen).</summary>
+    private async Task SyncMonthsAsync(LeaveRequest l)
+    {
+        for (var m = new DateTime(l.FromDate.Year, l.FromDate.Month, 1); m <= l.ToDate; m = m.AddMonths(1))
+            await MonthCloseService.SyncReopenAsync(db, access, att, l.EmployeeId, m);
     }
 
     private void Decide(LeaveRequest l, string status, string? reason)
