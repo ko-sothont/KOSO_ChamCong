@@ -153,6 +153,83 @@ public sealed class EmployeeService(AppDbContext db, AccessService access, Chang
         await access.LoadAsync(force: true);
     }
 
+    /// <summary>Employees for the org chart (tab Tổ chức): Admin or general manager (reference FULL).</summary>
+    public async Task<IReadOnlyList<Employee>> OrgAsync()
+    {
+        await access.LoadAsync(force: true);
+        access.Demand(access.Full());
+        return access.Employees.Values.OrderBy(e => e.Sort).ThenBy(e => e.Id).ToList();
+    }
+
+    /// <summary>Org drop targets: "__none" (unplaced), "__pm" (PM level), "" (general manager), or a manager id.</summary>
+    public const string ToNone = "__none", ToPm = "__pm", ToGm = "";
+
+    /// <summary>Reference underOf: everyone below an employee in the tree.</summary>
+    public static HashSet<string> UnderOf(IEnumerable<Employee> emps, string id)
+    {
+        var list = emps.ToList();
+        var s = new HashSet<string>();
+        var st = new Stack<string>([id]);
+        while (st.Count > 0)
+        {
+            var c = st.Pop();
+            foreach (var k in list)
+                if (k.ManagerId == c && s.Add(k.Id)) st.Push(k.Id);
+        }
+        return s;
+    }
+
+    /// <summary>Reference cur(): current position of an employee as a drop target.</summary>
+    public static string Position(Employee e) => e.ManagerId ?? (e.IsGm ? ToGm : e.IsPm ? ToPm : ToNone);
+
+    /// <summary>Reference desc(): wording of a drop target.</summary>
+    public static string Describe(string target, Func<string, Employee?> emp) =>
+        target == ToNone ? "gỡ khỏi sơ đồ (không có quyền duyệt)" : target == ToPm ? "cấp PM" : target == ToGm ? "Quản lý chung"
+        : "báo cáo cho " + (emp(target)?.Name ?? target);
+
+    /// <summary>Why a drop is refused, or null when allowed (reference ok() and the drag hint).</summary>
+    public static string? MoveProblem(IReadOnlyCollection<Employee> emps, string id, string target)
+    {
+        var e = emps.FirstOrDefault(x => x.Id == id);
+        if (e == null) return "Không tìm thấy nhân viên";
+        if (target == id) return "Không thể tự quản lý chính mình";
+        if (UnderOf(emps, id).Contains(target)) return "Không thể đặt cấp dưới làm quản lý";
+        if (Position(e) == target) return "Đang ở vị trí này rồi";
+        if (target is not (ToNone or ToPm or ToGm) && emps.All(x => x.Id != target)) return "Không tìm thấy nhân viên";
+        return null;
+    }
+
+    /// <summary>Org chart drop (Admin only): change manager / level, history written. Returns the toast text.</summary>
+    public async Task<string> MoveAsync(string id, string target)
+    {
+        await access.LoadAsync(force: true);
+        db.ChangeTracker.Clear();
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
+        var all = access.Employees.Values.ToList();
+        if (MoveProblem(all, id, target) is { } why) throw new InvalidOperationException(why);
+        var e = await db.Employees.FindAsync(id) ?? throw new InvalidOperationException("Không tìm thấy nhân viên");
+        var old = (Mgr: e.ManagerId, Gm: e.IsGm, Pm: e.IsPm);
+        e.IsGm = false; e.IsPm = false;
+        if (target == ToNone) e.ManagerId = null;
+        else if (target == ToPm) { e.ManagerId = null; e.IsPm = true; }
+        else if (target == ToGm) { e.ManagerId = null; e.IsGm = true; }
+        else e.ManagerId = target;
+        var changes = new List<string[]>();
+        if (old.Mgr != e.ManagerId) changes.Add(["Quản lý trực tiếp", Show(old.Mgr), Show(e.ManagerId)]);
+        if (old.Gm != e.IsGm) changes.Add(["Quản lý chung", Show(old.Gm), Show(e.IsGm)]);
+        if (old.Pm != e.IsPm) changes.Add(["PM", Show(old.Pm), Show(e.IsPm)]);
+        db.EmployeeHistory.Add(new EmployeeHistory
+        {
+            Id = Guid.NewGuid(), EmployeeId = e.Id, At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(),
+            Action = "org", Changes = JsonSerializer.Serialize(changes),
+        });
+        await db.SaveChangesAsync();
+        var text = $"{e.Name} → {Describe(target, access.Emp)}. Quyền duyệt đã cập nhật theo sơ đồ";
+        await access.LoadAsync(force: true);
+        notifier.Publish(new ChangeEvent("employees", e.Id, null));
+        return text;
+    }
+
     public async Task PauseAsync(string id, string kind, DateTime from, DateTime? to, string? reason)
     {
         await access.LoadAsync();

@@ -1,4 +1,127 @@
 @page "/cai-dat"
 @attribute [Authorize]
+@inherits PageBase
+@inject SettingsService Settings
+
 <PageTitle>Cài đặt · Chấm công</PageTitle>
-<Later Title="Cài đặt ca làm" Sub="Áp dụng khi tính công, đi muộn và tăng ca." />
+
+<section class="band"><div class="wrap">
+@if (!Loaded) { }
+else if (!Access.IsAdmin())
+{
+    <p class="sub">@SettingsService.AdminOnly</p>
+}
+else
+{
+    <div id="cai-dat" style="max-width:760px">
+        <h2>Cài đặt ca làm</h2><p class="sub">Áp dụng khi tính công, đi muộn và tăng ca.</p>
+        <form class="set" id="setf" @onsubmit:preventDefault>
+            <label>Giờ vào ca<input type="time" @bind="_f.Start" @bind:after="Save" /></label>
+            <label>Giờ ra ca<input type="time" @bind="_f.End" @bind:after="Save" /></label>
+            <label>Nghỉ trưa từ<input type="time" @bind="_f.LunchStart" @bind:after="Save" /></label>
+            <label>Nghỉ trưa đến<input type="time" @bind="_f.LunchEnd" @bind:after="Save" /></label>
+            <label>Cho phép muộn (phút)<input type="number" min="0" max="120" @bind="_f.Grace" @bind:after="Save" /></label>
+            <label>Đi muộn được làm bù tối đa (phút/ngày)<input type="number" min="0" max="240" @bind="_f.LateMax" @bind:after="Save" /></label>
+            <label>Thứ Bảy<select @bind="_f.Sat" @bind:after="Save"><option value="full">Làm cả ngày</option><option value="sang">Làm buổi sáng</option><option value="nghi">Nghỉ</option></select></label>
+            <label>Tính tăng ca khi ra muộn từ (phút)<input type="number" min="0" max="240" @bind="_f.OtMin" @bind:after="Save" /></label>
+            <label>Cảnh báo khi OT tháng vượt (giờ)<input type="number" min="0" max="300" @bind="_f.OtCap" @bind:after="Save" /></label>
+            <label>Phép năm mặc định (ngày)<input type="number" min="0" max="60" step="0.5" @bind="_f.AnnualLeave" @bind:after="Save" /></label>
+            <label>Hạn gửi lệnh OT: hết ngày … của tháng sau<input type="number" min="1" max="28" @bind="_f.OtReqDay" @bind:after="Save" /></label>
+            <label>Đóng duyệt OT: hết ngày … của tháng sau<input type="number" min="1" max="28" @bind="_f.OtCloseDay" @bind:after="Save" /></label>
+            <label>Hạn gửi bảng công: hết ngày … của tháng sau<input type="number" min="1" max="28" @bind="_f.SubDay" @bind:after="Save" /></label>
+            <label style="grid-column:1/-1">Ngày lễ, tết hưởng lương (mỗi dòng một ngày, dạng 30/04/2027)<textarea rows="4" class="settxt" @bind="_f.Holidays" @bind:after="Save"></textarea></label>
+            <label style="grid-column:1/-1">Danh sách chức danh (mỗi dòng một chức danh)<textarea rows="5" class="settxt" @bind="_f.JobTitles" @bind:after="Save"></textarea></label>
+            <label style="grid-column:1/-1">Hạng mục công việc (mỗi dòng một mục)<textarea rows="6" class="settxt" @bind="_f.Categories" @bind:after="Save"></textarea></label>
+        </form>
+        <p class="sub" style="margin-top:14px">OT chỉ tính khi nhân viên gửi lệnh duyệt OT. Chủ nhật là ngày nghỉ.</p>
+
+        <h3 style="margin:30px 0 4px">Loại nghỉ</h3><p class="sub" style="margin:0 0 10px">Danh mục nhân viên chọn khi tạo đơn nghỉ. Ký hiệu hiện trong ô bảng công. <b>Ghi giờ âm</b>: ngày nghỉ vẫn tính công nhưng ghi số giờ âm (ví dụ −8,5) để theo dõi giờ phải bù. <b>Tối đa ngày/lần</b>: giới hạn theo chế độ, ví dụ kết hôn 3 ngày. Bỏ chọn "Đang dùng" để ẩn khỏi danh mục mà vẫn giữ các đơn cũ.</p>
+        <div class="scroll"><table class="mini ltt" id="ltt">
+            <thead><tr><th>Tên loại nghỉ</th><th>Ký hiệu</th><th>Hưởng lương</th><th>Ghi giờ âm</th><th>Tối đa ngày/lần</th><th>Bắt buộc ghi lý do</th><th>Đang dùng</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var t in _types)
+                {
+                    var fix = SettingsService.Fixed.GetValueOrDefault(t.Code);
+                    <tr>
+                        <td><input type="text" maxlength="40" aria-label="Tên" @bind="t.Name" @bind:after="() => SaveLt(t)" />
+                            @if (fix != null) { <small style="color:var(--mute)">@fix</small> }
+                            @if (_hints.GetValueOrDefault(t.Code) is { Length: > 0 } h) { <small style="color:var(--mute);display:block;max-width:360px">@h</small> }</td>
+                        <td><input type="text" maxlength="3" style="width:70px" aria-label="Ký hiệu" @bind="t.Symbol" @bind:after="() => SaveLt(t)" /></td>
+                        <td><input type="checkbox" aria-label="Hưởng lương" disabled="@(fix != null)" @bind="t.Paid" @bind:after="() => SaveLt(t)" /></td>
+                        <td><input type="checkbox" aria-label="Ghi giờ âm" disabled="@(fix != null)" @bind="t.Negative" @bind:after="() => SaveLt(t)" /></td>
+                        <td><input type="number" min="0" max="60" step="0.5" placeholder="—" style="width:76px;min-height:36px;font-size:14px;padding:0 8px" aria-label="Tối đa ngày mỗi lần" @bind="t.MaxDays" @bind:after="() => SaveLt(t)" /></td>
+                        <td><input type="checkbox" aria-label="Bắt buộc ghi lý do" @bind="t.NeedNote" @bind:after="() => SaveLt(t)" /></td>
+                        <td><input type="checkbox" aria-label="Đang dùng" disabled="@(t.Code == "P")" @bind="t.Active" @bind:after="() => SaveLt(t)" /></td>
+                        <td>@if (fix == null && !_used.Contains(t.Code)) { <button type="button" class="ghost" @onclick="() => DelLt(t)">Xoá</button> }</td>
+                    </tr>
+                }
+            </tbody>
+        </table></div>
+        <form class="ltadd" id="ltadd" @onsubmit="AddLt" @onsubmit:preventDefault>
+            <input placeholder="Tên loại nghỉ mới, ví dụ: Nghỉ cưới" maxlength="40" required aria-label="Tên loại nghỉ" @bind="_nl.Name" />
+            <input placeholder="Ký hiệu" maxlength="3" aria-label="Ký hiệu" style="width:90px" @bind="_nl.Symbol" />
+            <label><input type="checkbox" @bind="_nl.Paid" /> Hưởng lương</label>
+            <label><input type="checkbox" @bind="_nl.Negative" /> Ghi giờ âm</label>
+            <input type="number" min="0" max="60" step="0.5" placeholder="Tối đa ngày" style="width:120px" aria-label="Tối đa ngày mỗi lần" @bind="_nl.MaxDays" />
+            <label><input type="checkbox" @bind="_nl.NeedNote" /> Bắt buộc ghi lý do</label>
+            <button>Thêm loại nghỉ</button>
+        </form>
+        <div style="margin:22px 0 10px"><button type="button" class="ghost" @onclick="Export">Xuất toàn bộ dữ liệu (JSON) để chuyển sang web mới</button></div>
+    </div>
+}
+</div></section>
+
+@code {
+    private SettingsForm _f = new();
+    private List<LeaveTypeForm> _types = [];
+    private Dictionary<string, string?> _hints = [];
+    private IReadOnlySet<string> _used = new HashSet<string>();
+    private LeaveTypeForm _nl = NewLt();
+
+    private static LeaveTypeForm NewLt() => new() { Paid = true };
+
+    protected override string[] WatchTables => ["company_settings", "leave_types"];
+
+    protected override async Task ReloadAsync()
+    {
+        if (!Access.IsAdmin()) return;
+        _f = SettingsForm.From(await Settings.GetAsync());
+        var lt = await Settings.LeaveTypesAsync();
+        _types = lt.Select(LeaveTypeForm.From).ToList();
+        _hints = lt.ToDictionary(t => t.Code, t => t.Hint);
+        _used = await Settings.UsedCodesAsync();
+    }
+
+    private Task Save() => Run(() => Settings.SaveAsync(_f), "Đã lưu cài đặt");
+
+    private async Task SaveLt(LeaveTypeForm t)
+    {
+        string? msg = null;
+        await Run(async () => msg = await Settings.SaveLeaveTypeAsync(t));
+        if (msg != null) Toaster?.Show(msg);
+    }
+
+    private async Task DelLt(LeaveTypeForm t)
+    {
+        string? msg = null;
+        await Run(async () => msg = await Settings.DeleteLeaveTypeAsync(t.Code));
+        if (msg != null) Toaster?.Show(msg);
+    }
+
+    private async Task AddLt()
+    {
+        string? msg = null;
+        await Run(async () => msg = await Settings.AddLeaveTypeAsync(_nl.Name, _nl.Symbol, _nl.Paid, _nl.Negative, _nl.MaxDays, _nl.NeedNote));
+        if (msg != null) { Toaster?.Show(msg); _nl = NewLt(); }
+    }
+
+    private async Task Export()
+    {
+        string? json = null;
+        if (await Run(async () => json = await Settings.ExportJsonAsync()) && json != null)
+        {
+            await JS.InvokeVoidAsync("kd.download", $"chamcong-export-{Access.Clock.Today:yyyy-MM-dd}.json", json);
+            Toaster?.Show("Đã xuất toàn bộ dữ liệu (JSON)");
+        }
+    }
+}

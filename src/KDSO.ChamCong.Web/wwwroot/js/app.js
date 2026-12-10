@@ -2,6 +2,13 @@
 window.kd = {
   show: (id) => { const d = document.getElementById(id); if (d && !d.open) d.showModal(); },
   close: (id) => { const d = document.getElementById(id); if (d && d.open) d.close(); },
+  download: (name, text) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  },
 };
 (function tick() {
   const el = document.getElementById('clk');
