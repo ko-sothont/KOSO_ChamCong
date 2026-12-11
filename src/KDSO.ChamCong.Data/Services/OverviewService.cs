@@ -291,7 +291,7 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
         var wl = w.Count(ApprLate);
         var al = admin ? otWait.Count(ApprLate) : 0;
         if (al > 0 && wl == 0)
-            list.Add(new TodoItem($"{al} lệnh OT toàn công ty sắp đóng duyệt mà chưa được duyệt.", "", "Xem danh sách", "/tang-ca"));
+            list.Add(new TodoItem($"{al} đơn OT toàn công ty sắp đóng duyệt mà chưa được duyệt.", "", "Xem danh sách", "/tang-ca"));
         if (w.Count > 0)
             list.Add(new TodoItem($"{w.Count} lượt OT đang chờ bạn duyệt{(wl > 0 ? $", {wl} lượt sắp đóng duyệt" : "")}.", "",
                 "Mở mục Tăng ca & nghỉ để duyệt", "/tang-ca"));

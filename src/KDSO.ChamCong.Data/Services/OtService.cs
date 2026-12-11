@@ -51,12 +51,13 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         await access.LoadAsync();
         db.ChangeTracker.Clear();
         var me = access.MeEmp();
-        access.Demand(empId == me || access.IsAdmin(), "Bạn chỉ gửi lệnh OT cho chính mình");
+        // Changed from the reference (DECISIONS 30): the employee files OT after doing it; nobody files on their behalf.
+        access.Demand(empId == me, "Đơn OT do chính nhân viên gửi sau khi làm xong");
         if (to <= from) throw new InvalidOperationException("Giờ kết thúc phải sau giờ bắt đầu");
         var ctx = await att.RuleContextAsync();
-        if (day.Date > ctx.Today) throw new InvalidOperationException("Chỉ gửi lệnh OT cho ngày đã làm");
+        if (day.Date > ctx.Today) throw new InvalidOperationException("Chỉ gửi đơn OT cho ngày đã làm");
         if (ctx.Today > AttendanceRules.NextMonthDay(day, ctx.Settings.OtReqDay))
-            throw new InvalidOperationException("Đã quá hạn gửi lệnh OT cho tháng này");
+            throw new InvalidOperationException("Đã quá hạn gửi đơn OT cho tháng này");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do tăng ca");
         if (!access.IsAdmin() && await access.MonthLockedAsync(empId, day))
             throw new InvalidOperationException("Bảng công tháng này đã gửi và khoá");
@@ -67,14 +68,19 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
 
         var a = await db.Attendance.Include(x => x.Ot).FirstOrDefaultAsync(x => x.EmployeeId == empId && x.WorkDate == day.Date);
         if (a == null) { a = new Attendance { EmployeeId = empId, WorkDate = day.Date, UpdatedAt = DateTimeOffset.UtcNow }; db.Attendance.Add(a); }
-        if (a.Ot is { Status: "ok" }) throw new InvalidOperationException("Lệnh OT ngày này đã được duyệt");
+        if (day.Date == ctx.Today && a.CheckIn != null && a.CheckOut == null)
+            throw new InvalidOperationException("Hãy chấm ra (Check out) khi làm xong rồi mới gửi đơn OT cho hôm nay");
+        if (a.CheckOut is { } outAt && to > outAt)
+            throw new InvalidOperationException($"Giờ kết thúc OT không được sau giờ chấm ra ({Fmt.Hm(outAt)})");
+        // A request already decided can be filed again (e.g. worked longer than first declared): it waits for approval again.
+        var again = a.Ot != null;
         if (a.Ot == null) { a.Ot = new OtRequest { EmployeeId = empId, WorkDate = day.Date }; }
         var o = a.Ot;
         o.FromTime = from; o.ToTime = to; o.ProjectId = string.IsNullOrEmpty(projectId) ? null : projectId;
         o.ApproverId = approverId; o.Reason = reason.Trim(); o.RequestedAt = DateTimeOffset.UtcNow;
         o.Status = "wait"; o.DecidedBy = null; o.DecidedAs = null; o.DecidedAt = null;
         var name = access.Emp(empId)!.Name;
-        var text = $"{name} gửi lệnh OT {Fmt.Dmy(day)} {Fmt.Hm(from)}–{Fmt.Hm(to)} · {reason.Trim()}";
+        var text = $"{name} {(again ? "gửi lại đơn OT" : "gửi đơn OT")} {Fmt.Dmy(day)} {Fmt.Hm(from)}–{Fmt.Hm(to)} · {reason.Trim()}";
         db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = "req", Ref = empId + "|" + day.ToString("yyyy-MM-dd"), Text = text });
         FeedService.Notify(db, approverId, me, "ot", text + ", chờ bạn duyệt", empId + "|" + day.ToString("yyyy-MM-dd"));
         await db.SaveChangesAsync();
@@ -91,9 +97,9 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         await access.LoadAsync();
         db.ChangeTracker.Clear();
         var a = await db.Attendance.Include(x => x.Ot).FirstOrDefaultAsync(x => x.EmployeeId == empId && x.WorkDate == day.Date)
-                ?? throw new InvalidOperationException("Không tìm thấy lệnh OT");
-        var o = a.Ot ?? throw new InvalidOperationException("Không tìm thấy lệnh OT");
-        access.Demand(CanDecide(o), "Bạn không duyệt được lệnh OT này");
+                ?? throw new InvalidOperationException("Không tìm thấy đơn OT");
+        var o = a.Ot ?? throw new InvalidOperationException("Không tìm thấy đơn OT");
+        access.Demand(CanDecide(o), "Bạn không duyệt được đơn OT này");
         var ctx = await att.RuleContextAsync();
         if (AttendanceRules.OtInfo(AttendanceService.ToInput(a), ctx).Status == "exp")
             throw new InvalidOperationException("Lệnh OT đã hết hạn duyệt");
@@ -145,7 +151,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
     }
 
     /// <summary>
-    /// Group OT like Group Off: one message per OT request (its "gửi lệnh" item), the request's current state and the
+    /// Group OT like Group Off: one message per OT request (its latest "gửi đơn" item), the request's current state and the
     /// steps taken (gửi, duyệt / từ chối, chờ duyệt).
     /// </summary>
     public async Task<IReadOnlyList<OtMsg>> MessagesAsync(string ym)
@@ -168,12 +174,15 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
             var req = reqs.GetValueOrDefault(g.Key);
             var empId = g.Key.Split('|')[0];
             var hist = new List<HistStep>();
-            foreach (var i in steps.Where(i => i.At >= head.At))
+            var lastDecision = steps.LastOrDefault(i => i.Kind is "ok" or "no");
+            var sent = 0;
+            foreach (var i in steps)
             {
                 if (i.Kind == "req")
-                    hist.Add(new HistStep("c", "Gửi lệnh", Name(i.ByEmp) + (i.ByEmp != null && i.ByEmp != empId ? " (gửi hộ " + Name(empId) + ")" : ""), i.At));
+                    hist.Add(new HistStep("c", sent++ == 0 ? "Gửi đơn" : "Gửi lại đơn", Name(i.ByEmp) + (i.ByEmp != null && i.ByEmp != empId ? " (gửi hộ " + Name(empId) + ")" : ""), i.At));
                 else if (i.Kind is "ok" or "no")
-                    hist.Add(new HistStep(i.Kind == "ok" ? "o" : "n", (i.Kind == "ok" ? "Duyệt" : "Từ chối") + (req?.DecidedAs is { } r ? " · " + r : ""), Name(i.ByEmp), i.At));
+                    hist.Add(new HistStep(i.Kind == "ok" ? "o" : "n",
+                        (i.Kind == "ok" ? "Duyệt" : "Từ chối") + (i == lastDecision && req?.DecidedAs is { } r ? " · " + r : ""), Name(i.ByEmp), i.At));
             }
             var status = req?.Status ?? (steps.LastOrDefault(i => i.Kind is "ok" or "no")?.Kind ?? "gone");
             if (status == "wait") hist.Add(new HistStep("w", "Chờ duyệt", req?.ApproverId != null ? Name(req.ApproverId) : "Quản lý", null));

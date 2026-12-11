@@ -13,7 +13,7 @@
     <div class="mhead">
         <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>
         <span class="sp"></span>
-        @if (Access.MeEmp() != null) { <button type="button" @onclick="OpenNew">+ Gửi lệnh duyệt OT</button> }
+        @if (Access.MeEmp() != null) { <button type="button" @onclick="OpenNew">+ Gửi đơn OT</button> }
     </div>
     <div class="otgrid">
         <div>
@@ -23,13 +23,13 @@
                 <div class="otw-box"><b>@wait.Count lượt tăng ca chờ duyệt · @Fmt.Num(wait.Sum(x => x.Calc?.Ot ?? 0) / 60m) giờ@(mineCan > 0 ? $" · bạn duyệt được {mineCan} lượt" : "")</b></div>
             }
             <div class="lreq">
-                @if (_rows.Count == 0) { <p class="sub">Chưa có lệnh OT nào trong tháng.</p> }
+                @if (_rows.Count == 0) { <p class="sub">Chưa có đơn OT nào trong tháng.</p> }
                 @foreach (var r in _rows)
                 {
                     var o = r.Req;
                     <div class="lr @(r.Status == "exp" ? "no" : r.Status)">
                         <div class="hd"><b>@(Access.Emp(o.EmployeeId)?.Name ?? o.EmployeeId)</b><span class="st @(r.Status == "exp" ? "no" : r.Status)">@OtService.StatusNames[r.Status]</span></div>
-                        <div><b>@Fmt.LongDate(o.WorkDate)</b> · lệnh @Fmt.Hm(o.FromTime)–@Fmt.Hm(o.ToTime) · @(o.ProjectId ?? "Nội bộ")</div>
+                        <div><b>@Fmt.LongDate(o.WorkDate)</b> · OT @Fmt.Hm(o.FromTime)–@Fmt.Hm(o.ToTime) · @(o.ProjectId ?? "Nội bộ")</div>
                         <div class="sub" style="margin:0;font-size:14px">
                             Giờ chấm: @(r.Rec.CheckIn != null ? Fmt.Hm(r.Rec.CheckIn) + "–" + (r.Rec.CheckOut != null ? Fmt.Hm(r.Rec.CheckOut) : "chưa ra") : "chưa chấm")
                             · OT tính được: <b>@Fmt.Num((r.Calc?.Ot ?? 0) / 60m) giờ</b>
@@ -44,11 +44,11 @@
                 }
             </div>
         </div>
-        <aside class="feed" aria-label="Group OT"><div class="fh"><b># Group OT</b><span>@_feed.Count lệnh OT · tháng @_month.Month/@_month.Year</span></div>
+        <aside class="feed" aria-label="Group OT"><div class="fh"><b># Group OT</b><span>@_feed.Count đơn OT · tháng @_month.Month/@_month.Year</span></div>
             <div class="fb">
                 @if (_feed.Count == 0)
                 {
-                    <div class="empty">Chưa có lệnh OT nào trong tháng. Khi có người gửi lệnh, thông báo sẽ hiện ở đây.</div>
+                    <div class="empty">Chưa có đơn OT nào trong tháng. Khi nhân viên gửi đơn, thông báo sẽ hiện ở đây.</div>
                 }
                 @foreach (var x in _feed)
                 {
@@ -157,9 +157,9 @@
     @if (Error != null) { <div class="err">@Error</div> }
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("cadlg")'>Huỷ</button><button>Lưu điều chỉnh</button></div></form></dialog>
 
-<dialog id="odlg"><form class="lf" @onsubmit="Send" @onsubmit:preventDefault><h3>Gửi lệnh duyệt OT</h3>
-    <span class="sub" style="margin:0">Hạn gửi lệnh: hết ngày @_reqDay tháng sau. Hạn duyệt: hết ngày @_closeDay tháng sau.</span>
-    <div class="row"><label>Ngày<input type="date" @bind="_o.Day" max="@Access.Clock.Today.ToString("yyyy-MM-dd")" required /></label>
+<dialog id="odlg"><form class="lf" @onsubmit="Send" @onsubmit:preventDefault><h3>Gửi đơn OT</h3>
+    <span class="sub" style="margin:0">Làm xong rồi gửi: chọn ngày đã làm thêm, giờ OT tự lấy theo giờ chấm ra, anh/chị chỉnh lại nếu cần. Người duyệt xác nhận thì giờ OT mới vào bảng công. Hạn gửi: hết ngày @_reqDay tháng sau · hạn duyệt: hết ngày @_closeDay tháng sau.</span>
+    <div class="row"><label>Ngày làm thêm<input type="date" @bind="_o.Day" @bind:after="() => Guard(LoadDay)" max="@Access.Clock.Today.ToString("yyyy-MM-dd")" required /></label>
         <label>Dự án<select @bind="_o.Project" @bind:after="() => Guard(LoadApprovers)"><option value="">Nội bộ / không dự án</option>
             @foreach (var p in _projects) { <option value="@p.Id">@p.Id · @p.Name</option> }
         </select></label></div>
@@ -167,7 +167,17 @@
         @if (_approvers.Count == 0) { <option value="">Admin duyệt</option> }
         @foreach (var a in _approvers) { <option value="@a.EmpId">@a.Name · @a.As</option> }
     </select></label>
-    <div class="row"><label>Từ giờ<input type="time" @bind="_o.From" required /></label><label>Đến giờ<input type="time" @bind="_o.To" required /></label></div>
+    <div class="otday">
+        @if (_dayRec?.CheckIn is { } ci)
+        {
+            <span>Giờ chấm ngày này: vào <b class="t">@Fmt.Hm(ci)</b> · ra <b class="t">@(_dayRec.CheckOut is { } co ? Fmt.Hm(co) : "chưa ra")</b></span>
+            @if (_shiftEnd is { } se) { <span> · hết ca <b class="t">@Fmt.Hm(se)</b></span> } else { <span> · ngày nghỉ / lễ</span> }
+        }
+        else { <span>Ngày này chưa có giờ chấm. OT chỉ được tính trong khoảng có chấm công.</span> }
+        @if (_dayRec?.Ot is { } old) { <div class="otold">Ngày này đã có đơn OT @Fmt.Hm(old.FromTime)–@Fmt.Hm(old.ToTime) (@(OtService.StatusNames.GetValueOrDefault(old.Status) ?? old.Status)). Gửi lại sẽ thay đơn cũ và chờ duyệt lại.</div> }
+    </div>
+    <div class="row"><label>Từ giờ<input type="time" @bind="_o.From" @bind:after="Preview" required /></label><label>Đến giờ<input type="time" @bind="_o.To" @bind:after="Preview" required /></label></div>
+    <div class="otpre">OT được tính: <b>@Fmt.Num(_previewH) giờ</b> <small>(trong khoảng có chấm công, trừ giờ nghỉ trưa, làm tròn xuống 30 phút)</small></div>
     <div><div style="font-size:14px;color:var(--mute);margin-bottom:6px">Lý do</div><div class="ltypes">
         @foreach (var x in OtService.Reasons)
         {
@@ -176,7 +186,7 @@
     </div></div>
     <label hidden="@(_o.Reason != "Khác")">Nội dung<textarea @bind="_o.Why" rows="2" maxlength="200" placeholder="Ghi rõ công việc làm thêm"></textarea></label>
     @if (Error != null) { <div class="err">@Error</div> }
-    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("odlg")'>Đóng</button><button>Gửi lệnh duyệt</button></div>
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("odlg")'>Đóng</button><button>Gửi đơn OT</button></div>
 </form></dialog>
 
 <dialog id="ornd"><form class="lf" @onsubmit="Reject" @onsubmit:preventDefault><h3>Từ chối OT</h3>
@@ -303,11 +313,44 @@
         Error = null;
         var ctx = await Att.RuleContextAsync();
         _projects = await Ot.ProjectsAsync();
-        _o = new OtForm { Day = ctx.Today, From = TimeOnly.FromTimeSpan(ctx.Settings.WorkEnd), To = TimeOnly.FromTimeSpan(ctx.Settings.WorkEnd).AddHours(2) };
+        _ctx = ctx;
+        _o = new OtForm { Day = ctx.Today };
         var me = Access.MeEmp();
         if (me != null && Access.Emp(me)?.DefaultWork is { } w && w.StartsWith("p:") && _projects.Any(p => p.Id == w[2..])) _o.Project = w[2..];
         await LoadApprovers();
+        await LoadDay();
         await ShowDialog("odlg");
+    }
+
+    private RuleContext? _ctx;
+    private Attendance? _dayRec;
+    private TimeSpan? _shiftEnd;
+    private decimal _previewH;
+
+    /// <summary>Fills the OT window from the day's punches: shift end (or check-in on a day off) → check-out.</summary>
+    private async Task LoadDay()
+    {
+        var me = Access.MeEmp();
+        if (me == null || _ctx == null) return;
+        _dayRec = await Att.GetDayAsync(me, _o.Day);
+        var sh = AttendanceRules.Shift(_o.Day, _ctx);
+        _shiftEnd = sh == null ? null : TimeSpan.FromMinutes(sh.End);
+        var from = _shiftEnd ?? _dayRec?.CheckIn ?? _ctx.Settings.WorkEnd;
+        var to = _dayRec?.CheckOut ?? from.Add(TimeSpan.FromHours(2));
+        if (_dayRec?.Ot is { } old) { from = old.FromTime; to = _dayRec.CheckOut is { } co && co > old.ToTime ? co : old.ToTime; }
+        _o.From = TimeOnly.FromTimeSpan(from);
+        _o.To = TimeOnly.FromTimeSpan(to < from ? from : to);
+        Preview();
+    }
+
+    private void Preview()
+    {
+        if (_ctx == null || _dayRec == null) { _previewH = 0; return; }
+        var input = AttendanceService.ToInput(_dayRec);
+        input.OtFrom = _o.From.ToTimeSpan();
+        input.OtTo = _o.To.ToTimeSpan();
+        input.OtRequestDate ??= _ctx.Today;
+        _previewH = (AttendanceRules.Calc(input, _o.Day, _ctx)?.Ot ?? 0) / 60m;
     }
 
     private async Task LoadApprovers()
@@ -322,7 +365,7 @@
     {
         var me = Access.MeEmp()!;
         var why = _o.Reason == "Khác" ? _o.Why : _o.Reason + (string.IsNullOrWhiteSpace(_o.Why) ? "" : " · " + _o.Why);
-        if (await Run(() => Ot.SubmitAsync(me, _o.Day, _o.From.ToTimeSpan(), _o.To.ToTimeSpan(), _o.Project == "" ? null : _o.Project, _o.Approver, why), "Đã gửi lệnh duyệt OT"))
+        if (await Run(() => Ot.SubmitAsync(me, _o.Day, _o.From.ToTimeSpan(), _o.To.ToTimeSpan(), _o.Project == "" ? null : _o.Project, _o.Approver, why), "Đã gửi đơn OT"))
             await CloseDialog("odlg");
     }
 

@@ -1,0 +1,96 @@
+using System.Security.Claims;
+using KDSO.ChamCong.Core.Entities;
+using KDSO.ChamCong.Data;
+using KDSO.ChamCong.Data.Seed;
+using KDSO.ChamCong.Data.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
+
+namespace KDSO.ChamCong.Tests.Services;
+
+/// <summary>Đơn OT: the employee files it after the work (DECISIONS 30), a manager approves (SQL Server LocalDB).</summary>
+public sealed class OtSubmitTests : IAsyncLifetime
+{
+    private readonly string _cs = $"Server=(localdb)\\MSSQLLocalDB;Database=KdsoTest_ot_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 11, 10, 0, 0, TimeSpan.FromHours(7)));
+    private static readonly DateTime Yesterday = new(2026, 12, 10), Today = new(2026, 12, 11);
+
+    private AppDbContext Db() => new(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(_cs).Options);
+
+    private sealed class User(string email) : IUserContext
+    {
+        public Task<ClaimsPrincipal> GetUserAsync() => Task.FromResult(new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Email, email), new Claim(ClaimTypes.Name, email)], "test")));
+    }
+
+    private OtService As(string empId)
+    {
+        var access = new AccessService(Db(), new User(empId.ToLowerInvariant() + "@t.local"), new VnClock(_time));
+        var notifier = new ChangeNotifier();
+        return new OtService(Db(), access, new AttendanceService(Db(), access, notifier), notifier);
+    }
+
+    private static TimeSpan T(string s) => TimeSpan.Parse(s);
+
+    public async Task InitializeAsync()
+    {
+        await using var db = Db();
+        await db.Database.MigrateAsync();
+        await DefaultSeed.EnsureAsync(db, null);
+        db.Employees.AddRange(
+            new Employee { Id = "NV001", Name = "Quản trị", Email = "nv001@t.local", IsAdmin = true, Sort = 1, JoinDate = new DateTime(2025, 1, 1) },
+            new Employee { Id = "NV002", Name = "Quản lý", Email = "nv002@t.local", Sort = 2, JoinDate = new DateTime(2025, 1, 1) },
+            new Employee { Id = "NV003", Name = "Nhân viên A", Email = "nv003@t.local", ManagerId = "NV002", Sort = 3, JoinDate = new DateTime(2025, 1, 1) });
+        db.Attendance.AddRange(
+            new Attendance { EmployeeId = "NV003", WorkDate = Yesterday, CheckIn = T("08:00"), CheckOut = T("20:30") },
+            new Attendance { EmployeeId = "NV003", WorkDate = Today, CheckIn = T("08:00") });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await using var db = Db();
+        await db.Database.EnsureDeletedAsync();
+    }
+
+    [Fact]
+    public async Task Only_the_employee_files_their_own_OT()
+    {
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            As("NV001").SubmitAsync("NV003", Yesterday, T("17:30"), T("20:30"), null, null, "Kịp tiến độ dự án"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
+            As("NV002").SubmitAsync("NV003", Yesterday, T("17:30"), T("20:30"), null, null, "Kịp tiến độ dự án"));
+    }
+
+    [Fact]
+    public async Task Today_needs_check_out_and_window_cannot_pass_check_out()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            As("NV003").SubmitAsync("NV003", Today, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án"));
+        Assert.Contains("chấm ra", ex.Message);
+
+        ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            As("NV003").SubmitAsync("NV003", Yesterday, T("17:30"), T("21:00"), null, null, "Kịp tiến độ dự án"));
+        Assert.Contains("20:30", ex.Message);
+    }
+
+    [Fact]
+    public async Task Approved_OT_can_be_filed_again_with_more_hours_and_waits_again()
+    {
+        await As("NV003").SubmitAsync("NV003", Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
+        await As("NV002").DecideAsync("NV003", Yesterday, true, null);
+
+        await As("NV003").SubmitAsync("NV003", Yesterday, T("17:30"), T("20:30"), null, null, "Kịp tiến độ dự án");
+        await using var db = Db();
+        var o = await db.OtRequests.SingleAsync(x => x.EmployeeId == "NV003" && x.WorkDate == Yesterday);
+        Assert.Equal("wait", o.Status);
+        Assert.Equal(T("20:30"), o.ToTime);
+        Assert.Null(o.DecidedBy);
+
+        var msgs = await As("NV003").MessagesAsync("2026-12");
+        var m = Assert.Single(msgs);
+        Assert.Equal("wait", m.Status);
+        Assert.Contains("gửi lại đơn OT", m.Msg.Text);
+        Assert.Equal(["Gửi đơn", "Duyệt", "Gửi lại đơn", "Chờ duyệt"], m.Hist.Select(h => h.Label.Split(" · ")[0]));
+    }
+}

@@ -450,7 +450,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
         db.ChangeTracker.Clear();
         var me = Me ?? throw new UnauthorizedAccessException("Chỉ người làm OT mới nhắc được");
         var a = await db.Attendance.Include(x => x.Ot).FirstOrDefaultAsync(x => x.EmployeeId == me && x.WorkDate == day.Date);
-        var o = a?.Ot ?? throw new InvalidOperationException("Không tìm thấy lệnh OT");
+        var o = a?.Ot ?? throw new InvalidOperationException("Không tìm thấy đơn OT");
         var ctx = await att.RuleContextAsync();
         var c = AttendanceRules.Calc(AttendanceService.ToInput(a!), day.Date, ctx);
         if (o.RemindedAt is { } r && r.ToOffset(TimeSpan.FromHours(7)).Date == ctx.Today) throw new InvalidOperationException("Đã nhắc hôm nay");

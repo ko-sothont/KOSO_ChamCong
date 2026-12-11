@@ -128,7 +128,7 @@ else
                     var parts = x.Text.Split('|', 2);
                     <div><span><b>@parts[0]</b> @(parts.Length > 1 ? (parts[0] == "OT" ? "" : "· ") + parts[1] : "")</span><span class="chip @x.ChipClass">@x.Chip</span></div>
                 }
-                @if (o.Recent.Count == 0) { <p class="sub" style="margin:0">Bạn chưa có đơn nghỉ hay lệnh OT nào.</p> }
+                @if (o.Recent.Count == 0) { <p class="sub" style="margin:0">Bạn chưa có đơn nghỉ hay đơn OT nào.</p> }
             </div>
         </div>
     </div>

@@ -133,3 +133,10 @@ table.acct td{text-align:left;padding:10px 10px 10px 0;border-bottom:1px solid v
 table.acct tr:last-child td{border-bottom:0}
 /* Group OT: waiting tag */
 .msg .tagw{background:#b7791f}
+/* Đơn OT dialog */
+.otday{font-size:13.5px;color:var(--mute);background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:8px 12px}
+.otday b{color:var(--ink)}
+.otold{margin-top:6px;color:var(--amber)}
+.otpre{font-size:14px}
+.otpre b{color:var(--green)}
+.otpre small{color:var(--mute)}

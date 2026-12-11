@@ -42,7 +42,7 @@ public sealed class SchemaService(AppDbContext db, AccessService access)
         ["leave_requests"] = "Đơn nghỉ: loại nghỉ, từ – đến ngày, số ngày, người duyệt, trạng thái.",
         ["group_feed"] = "Tin nhắn Group Off (đơn nghỉ được duyệt / thu hồi).",
         ["notifications"] = "Thông báo cá nhân (chuông): gửi cho ai, nội dung, đã đọc chưa.",
-        ["ot_feed"] = "Dòng thời gian Group OT: gửi lệnh, duyệt, từ chối.",
+        ["ot_feed"] = "Dòng thời gian Group OT: gửi đơn, duyệt, từ chối.",
         ["month_submissions"] = "Nhân viên gửi bảng công tháng (hoặc hệ thống tự gửi).",
         ["month_closes"] = "Tháng đã chốt công: ai chốt, lúc nào.",
         ["month_close_rows"] = "Số công đã chốt (đóng băng) của từng người: căn cứ tính lương.",
