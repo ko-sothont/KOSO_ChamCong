@@ -163,8 +163,8 @@
         <label>Dự án<select @bind="_o.Project" @bind:after="() => Guard(LoadApprovers)"><option value="">Nội bộ / không dự án</option>
             @foreach (var p in _projects) { <option value="@p.Id">@p.Id · @p.Name</option> }
         </select></label></div>
-    <label>Người duyệt OT<select @bind="_o.Approver" required>
-        @if (_approvers.Count == 0) { <option value="">Admin duyệt</option> }
+    <label>Người duyệt OT<select @bind="_o.Approver">
+        @if (_approvers.Count == 0) { <option value="">Admin duyệt (không có quản lý phù hợp)</option> }
         @foreach (var a in _approvers) { <option value="@a.EmpId">@a.Name · @a.As</option> }
     </select></label>
     <div class="otday">
@@ -173,11 +173,11 @@
             <span>Giờ chấm ngày này: vào <b class="t">@Fmt.Hm(ci)</b> · ra <b class="t">@(_dayRec.CheckOut is { } co ? Fmt.Hm(co) : "chưa ra")</b></span>
             @if (_shiftEnd is { } se) { <span> · hết ca <b class="t">@Fmt.Hm(se)</b></span> } else { <span> · ngày nghỉ / lễ</span> }
         }
-        else { <span>Ngày này chưa có giờ chấm. OT chỉ được tính trong khoảng có chấm công.</span> }
+        else { <span class="otwarn">Ngày này chưa có giờ chấm công nên chưa tính được OT. Hãy chấm công, hoặc sửa giờ ở tab Bảng công, rồi gửi đơn.</span> }
         @if (_dayRec?.Ot is { } old) { <div class="otold">Ngày này đã có đơn OT @Fmt.Hm(old.FromTime)–@Fmt.Hm(old.ToTime) (@(OtService.StatusNames.GetValueOrDefault(old.Status) ?? old.Status)). Gửi lại sẽ thay đơn cũ và chờ duyệt lại.</div> }
     </div>
     <div class="row"><label>Từ giờ<input type="time" @bind="_o.From" @bind:after="Preview" required /></label><label>Đến giờ<input type="time" @bind="_o.To" @bind:after="Preview" required /></label></div>
-    <div class="otpre">OT được tính: <b>@Fmt.Num(_previewH) giờ</b> <small>(trong khoảng có chấm công, trừ giờ nghỉ trưa, làm tròn xuống 30 phút)</small></div>
+    <div class="otpre">OT được tính: <b class="@(_previewH > 0 ? "" : "zero")">@Fmt.Num(_previewH) giờ</b> <small>(trong khoảng có chấm công, trừ giờ nghỉ trưa, làm tròn xuống 30 phút)</small></div>
     <div><div style="font-size:14px;color:var(--mute);margin-bottom:6px">Lý do</div><div class="ltypes">
         @foreach (var x in OtService.Reasons)
         {
@@ -186,7 +186,7 @@
     </div></div>
     <label hidden="@(_o.Reason != "Khác")">Nội dung<textarea @bind="_o.Why" rows="2" maxlength="200" placeholder="Ghi rõ công việc làm thêm"></textarea></label>
     @if (Error != null) { <div class="err">@Error</div> }
-    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("odlg")'>Đóng</button><button>Gửi đơn OT</button></div>
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("odlg")'>Đóng</button><button disabled="@(_dayRec?.CheckIn == null)">Gửi đơn OT</button></div>
 </form></dialog>
 
 <dialog id="ornd"><form class="lf" @onsubmit="Reject" @onsubmit:preventDefault><h3>Từ chối OT</h3>
@@ -365,7 +365,7 @@
     {
         var me = Access.MeEmp()!;
         var why = _o.Reason == "Khác" ? _o.Why : _o.Reason + (string.IsNullOrWhiteSpace(_o.Why) ? "" : " · " + _o.Why);
-        if (await Run(() => Ot.SubmitAsync(me, _o.Day, _o.From.ToTimeSpan(), _o.To.ToTimeSpan(), _o.Project == "" ? null : _o.Project, _o.Approver, why), "Đã gửi đơn OT"))
+        if (await Run(() => Ot.SubmitAsync(me, _o.Day, _o.From.ToTimeSpan(), _o.To.ToTimeSpan(), _o.Project == "" ? null : _o.Project, string.IsNullOrEmpty(_o.Approver) ? null : _o.Approver, why), "Đã gửi đơn OT"))
             await CloseDialog("odlg");
     }
 

@@ -75,6 +75,25 @@ public sealed class OtSubmitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Day_without_punches_cannot_get_OT_and_no_approver_falls_to_admin()
+    {
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            As("NV003").SubmitAsync("NV003", new DateTime(2026, 12, 9), T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án"));
+        Assert.Contains("chưa có giờ chấm", ex.Message);
+
+        // NV002 has no manager and no project PM: the request goes to Admin, who can approve it.
+        await using (var db = Db())
+        {
+            db.Attendance.Add(new Attendance { EmployeeId = "NV002", WorkDate = Yesterday, CheckIn = T("08:00"), CheckOut = T("19:30") });
+            await db.SaveChangesAsync();
+        }
+        await As("NV002").SubmitAsync("NV002", Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
+        await As("NV001").DecideAsync("NV002", Yesterday, true, null);
+        await using var check = Db();
+        Assert.Equal("ok", (await check.OtRequests.SingleAsync(x => x.EmployeeId == "NV002")).Status);
+    }
+
+    [Fact]
     public async Task Approved_OT_can_be_filed_again_with_more_hours_and_waits_again()
     {
         await As("NV003").SubmitAsync("NV003", Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");

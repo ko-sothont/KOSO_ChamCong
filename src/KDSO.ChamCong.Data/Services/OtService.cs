@@ -68,7 +68,9 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
 
         var a = await db.Attendance.Include(x => x.Ot).FirstOrDefaultAsync(x => x.EmployeeId == empId && x.WorkDate == day.Date);
         if (a == null) { a = new Attendance { EmployeeId = empId, WorkDate = day.Date, UpdatedAt = DateTimeOffset.UtcNow }; db.Attendance.Add(a); }
-        if (day.Date == ctx.Today && a.CheckIn != null && a.CheckOut == null)
+        if (a.CheckIn == null)
+            throw new InvalidOperationException("Ngày này chưa có giờ chấm công nên chưa tính được OT. Hãy chấm công hoặc sửa giờ ở Bảng công trước");
+        if (day.Date == ctx.Today && a.CheckOut == null)
             throw new InvalidOperationException("Hãy chấm ra (Check out) khi làm xong rồi mới gửi đơn OT cho hôm nay");
         if (a.CheckOut is { } outAt && to > outAt)
             throw new InvalidOperationException($"Giờ kết thúc OT không được sau giờ chấm ra ({Fmt.Hm(outAt)})");

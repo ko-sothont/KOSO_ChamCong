@@ -140,3 +140,6 @@ table.acct tr:last-child td{border-bottom:0}
 .otpre{font-size:14px}
 .otpre b{color:var(--green)}
 .otpre small{color:var(--mute)}
+.otwarn{color:var(--amber)}
+.otpre b.zero{color:var(--amber)}
+button:disabled{opacity:.45;cursor:not-allowed}
