@@ -70,6 +70,9 @@ builder.Services.AddScoped<OtService>();
 builder.Services.AddScoped<EmployeeService>();
 builder.Services.AddScoped<DataBrowserService>();
 builder.Services.AddScoped<SchemaService>();
+builder.Services.AddScoped<DataEditService>();
+// Direct row editing in tab "Dữ liệu": off unless DataEditor:AllowEdit is true (on in Development).
+builder.Services.AddSingleton(new DataEditOptions(builder.Configuration.GetValue<bool>("DataEditor:AllowEdit")));
 builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<OverviewService>();
 builder.Services.AddScoped<ProjectService>();

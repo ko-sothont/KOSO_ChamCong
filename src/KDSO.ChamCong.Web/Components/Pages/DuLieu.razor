@@ -3,6 +3,7 @@
 @inherits PageBase
 @inject DataBrowserService Data
 @inject SchemaService Schema
+@inject DataEditService Edit
 
 <PageTitle>Dữ liệu · Chấm công</PageTitle>
 
@@ -14,7 +15,7 @@
 else
 {
     <h2>Dữ liệu</h2>
-    <p class="sub">Xem cấu trúc và dữ liệu của cơ sở dữ liệu SQL Server mà web đang dùng (chỉ xem, không sửa). Thông tin đọc trực tiếp từ database nên luôn đúng với thực tế. Cột mật khẩu và mã bí mật được ẩn.</p>
+    <p class="sub">Xem cấu trúc và dữ liệu của cơ sở dữ liệu SQL Server mà web đang dùng. Admin sửa, thêm, xoá được từng dòng ở nút "Dữ liệu" (khi chức năng được bật); mọi thay đổi được ghi vào bảng data_edits. Thông tin đọc trực tiếp từ database nên luôn đúng với thực tế. Cột mật khẩu và mã bí mật được ẩn.</p>
     <div class="dbgrid">
         <nav class="dbtabs" aria-label="Danh sách bảng">
             <button type="button" class="@(_view == "rel" ? "on" : "")" @onclick="OpenRelations"><span>Tất cả liên kết</span><small>@_relCount</small></button>
@@ -102,14 +103,37 @@ else
                 }
                 else if (_view == "data" && _page != null)
                 {
-                    <p class="sub" style="margin-top:0">@_page.Total.ToString("N0") dòng · @_page.Columns.Count cột@(_page.HiddenColumns > 0 ? $" · ẩn {_page.HiddenColumns} cột bí mật" : "")</p>
+                    var canEdit = Edit.CanEdit(_page.Name) && _editCols.Count > 0;
+                    <div class="mhead" style="margin-top:0">
+                        <span class="sub" style="margin:0">@_page.Total.ToString("N0") dòng · @_page.Columns.Count cột@(_page.HiddenColumns > 0 ? $" · ẩn {_page.HiddenColumns} cột bí mật" : "")</span>
+                        <span class="sp"></span>
+                        @if (canEdit) { <button type="button" @onclick="OpenNew">+ Thêm dòng</button> }
+                    </div>
+                    @if (canEdit)
+                    {
+                        <div class="dbwarn">Sửa trực tiếp ở đây <b>không chạy quy tắc nghiệp vụ</b> (không tính lại công, không gửi thông báo, không ghi nhật ký sửa giờ công). Mọi thay đổi được lưu vào bảng <b>data_edits</b>. Thao tác hằng ngày nên làm ở các tab nghiệp vụ.</div>
+                    }
+                    else if (!Edit.Enabled)
+                    {
+                        <p class="sub">Chức năng sửa dữ liệu đang tắt (<code>DataEditor:AllowEdit</code> trong appsettings).</p>
+                    }
+                    else
+                    {
+                        <p class="sub">Bảng này chỉ được xem, không được sửa.</p>
+                    }
                     <div class="scroll dbw"><table class="dbt">
-                        <thead><tr>@foreach (var c in _page.Columns) { <th>@c</th> }</tr></thead>
+                        <thead><tr>@if (canEdit) { <th></th> }@foreach (var c in _page.Columns) { <th>@c</th> }</tr></thead>
                         <tbody>
-                            @if (_page.Rows.Count == 0) { <tr><td colspan="@_page.Columns.Count" class="sub">Bảng chưa có dữ liệu.</td></tr> }
+                            @if (_page.Rows.Count == 0) { <tr><td colspan="@(_page.Columns.Count + 1)" class="sub">Bảng chưa có dữ liệu.</td></tr> }
                             @foreach (var r in _page.Rows)
                             {
-                                <tr>@foreach (var v in r) { <td title="@v">@if (v == null) { <i class="nul">NULL</i> } else { @v }</td> }</tr>
+                                <tr>
+                                    @if (canEdit)
+                                    {
+                                        <td class="act"><button type="button" class="ghost" @onclick="() => OpenEdit(r)">Sửa</button><button type="button" class="ghost danger" @onclick="() => AskDelete(r)">Xoá</button></td>
+                                    }
+                                    @foreach (var v in r) { <td title="@v">@if (v == null) { <i class="nul">NULL</i> } else { @v }</td> }
+                                </tr>
                             }
                         </tbody>
                     </table></div>
@@ -119,6 +143,129 @@ else
     </div>
 }
 </div></section>
+
+<dialog id="rowdlg" class="wide"><form class="lf" @onsubmit="SaveRow" @onsubmit:preventDefault novalidate>
+    <h3>@(_isNew ? $"Thêm dòng vào {_page?.Name}" : $"Sửa dòng {_keyText}")</h3>
+    <span class="sub" style="margin:0">Ngày dạng 2026-12-31, giờ dạng 08:30, ngày giờ dạng 2026-12-31 08:30:00 (giờ Việt Nam), có/không là 1/0. Đánh dấu NULL để để trống.</span>
+    <div class="dbform">
+        @foreach (var c in _editCols.Where(c => !c.ReadOnly))
+        {
+            var locked = c.IsKey && !_isNew;
+            var isNull = _nulls.Contains(c.Name);
+            var type = c.SqlType.Split('(')[0];
+            <label>
+                <span class="fl"><b>@c.Name</b> <code>@c.SqlType</code>@if (c.IsKey) { <span class="kbadge">khoá chính</span> }@if (!c.Nullable && !c.HasDefault && !c.IsKey) { <span class="req">bắt buộc</span> }</span>
+                @if (type == "bit")
+                {
+                    <select disabled="@(locked || isNull)" value="@_vals.GetValueOrDefault(c.Name)" @onchange="e => _vals[c.Name] = e.Value?.ToString()">
+                        <option value=""></option><option value="1">1 · Có</option><option value="0">0 · Không</option>
+                    </select>
+                }
+                else if (type == "date")
+                {
+                    <input type="date" disabled="@(locked || isNull)" value="@_vals.GetValueOrDefault(c.Name)" @onchange="e => _vals[c.Name] = e.Value?.ToString()" />
+                }
+                else if (type == "time")
+                {
+                    <input type="time" disabled="@(locked || isNull)" value="@_vals.GetValueOrDefault(c.Name)" @onchange="e => _vals[c.Name] = e.Value?.ToString()" />
+                }
+                else if (c.MaxLength < 0 || c.MaxLength > 200)
+                {
+                    <textarea rows="2" disabled="@(locked || isNull)" value="@_vals.GetValueOrDefault(c.Name)" @onchange="e => _vals[c.Name] = e.Value?.ToString()"></textarea>
+                }
+                else
+                {
+                    <input disabled="@(locked || isNull)" value="@_vals.GetValueOrDefault(c.Name)" placeholder="@(_isNew && c.IsKey && type == "uniqueidentifier" ? "để trống: tự tạo mã" : _isNew && c.HasDefault ? "để trống: giá trị mặc định" : "")" @onchange="e => _vals[c.Name] = e.Value?.ToString()" />
+                }
+                @if (c.Nullable && !locked)
+                {
+                    <span class="nullbox"><input type="checkbox" checked="@isNull" @onchange="e => ToggleNull(c.Name, (bool)(e.Value ?? false))" /> NULL</span>
+                }
+            </label>
+        }
+    </div>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("rowdlg")'>Đóng</button><button>@(_isNew ? "Thêm" : "Lưu")</button></div>
+</form></dialog>
+
+<dialog id="deldlg"><form class="lf" @onsubmit="DeleteRow" @onsubmit:preventDefault><h3>Xoá dòng?</h3>
+    <p>Xoá dòng <b>@_keyText</b> khỏi bảng <b>@_page?.Name</b>. Không hoàn tác được trên web; giá trị cũ được lưu trong <b>data_edits</b>. Các dòng ở bảng khác liên kết "xoá theo" cũng bị xoá.</p>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("deldlg")'>Đóng</button><button class="danger">Xoá</button></div>
+</form></dialog>
+
+@code {
+    private IReadOnlyList<EditColumn> _editCols = [];
+    private Dictionary<string, string?> _vals = new();
+    private Dictionary<string, string?> _key = new();
+    private HashSet<string> _nulls = new();
+    private bool _isNew;
+    private string _keyText = "";
+
+    private async Task LoadEditColumns(string table)
+    {
+        _editCols = Edit.CanEdit(table) ? await Edit.ColumnsAsync(table) : [];
+    }
+
+    private Dictionary<string, string?> RowValues(string?[] row)
+    {
+        var d = new Dictionary<string, string?>();
+        for (var i = 0; i < _page!.Columns.Count; i++) d[_page.Columns[i]] = row[i];
+        return d;
+    }
+
+    private void ToggleNull(string col, bool on)
+    {
+        if (on) _nulls.Add(col); else _nulls.Remove(col);
+    }
+
+    private async Task OpenNew()
+    {
+        Error = null; _isNew = true; _keyText = "";
+        _vals = new(); _key = new(); _nulls = new();
+        await ShowDialog("rowdlg");
+    }
+
+    private async Task OpenEdit(string?[] row)
+    {
+        Error = null; _isNew = false;
+        var all = RowValues(row);
+        _vals = new(all);
+        _key = _editCols.Where(c => c.IsKey).ToDictionary(c => c.Name, c => all.GetValueOrDefault(c.Name));
+        _keyText = string.Join("; ", _key.Select(k => $"{k.Key}={k.Value}"));
+        _nulls = all.Where(kv => kv.Value == null).Select(kv => kv.Key).ToHashSet();
+        await ShowDialog("rowdlg");
+    }
+
+    private async Task AskDelete(string?[] row)
+    {
+        Error = null;
+        var all = RowValues(row);
+        _key = _editCols.Where(c => c.IsKey).ToDictionary(c => c.Name, c => all.GetValueOrDefault(c.Name));
+        _keyText = string.Join("; ", _key.Select(k => $"{k.Key}={k.Value}"));
+        await ShowDialog("deldlg");
+    }
+
+    private Dictionary<string, string?> FormValues() =>
+        _editCols.Where(c => !c.ReadOnly && !(c.IsKey && !_isNew))
+            .ToDictionary(c => c.Name, c => _nulls.Contains(c.Name) ? null : _vals.GetValueOrDefault(c.Name) ?? "");
+
+    private async Task SaveRow()
+    {
+        var table = _page!.Name;
+        var ok = _isNew
+            ? await Run(() => Edit.InsertAsync(table, FormValues()), "Đã thêm dòng")
+            : await Run(() => Edit.UpdateAsync(table, _key, FormValues()), "Đã lưu thay đổi");
+        if (ok) await CloseDialog("rowdlg");
+    }
+
+    private async Task DeleteRow()
+    {
+        var table = _page!.Name;
+        if (await Run(() => Edit.DeleteAsync(table, _key), "Đã xoá dòng")) await CloseDialog("deldlg");
+    }
+}
+
 
 @code {
     private IReadOnlyList<TableInfo> _tables = [];
@@ -150,6 +297,6 @@ else
         _view = view;
         _pageNo = Math.Max(0, page);
         if (view == "schema") _schema = await Schema.TableAsync(table);
-        else _page = await Data.PageAsync(table, _pageNo);
+        else { _page = await Data.PageAsync(table, _pageNo); await LoadEditColumns(table); }
     });
 }

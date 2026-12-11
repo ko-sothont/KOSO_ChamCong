@@ -35,6 +35,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<OtRequest> OtRequests => Set<OtRequest>();
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
     public DbSet<GroupFeed> GroupFeed => Set<GroupFeed>();
+    public DbSet<DataEdit> DataEdits => Set<DataEdit>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<OtFeed> OtFeed => Set<OtFeed>();
     public DbSet<MonthSubmission> MonthSubmissions => Set<MonthSubmission>();
@@ -186,6 +187,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         });
 
         b.Entity<GroupFeed>(e => { e.ToTable("group_feed"); e.Property(x => x.At).HasDefaultValueSql("sysdatetimeoffset()"); });
+        b.Entity<DataEdit>(e =>
+        {
+            e.ToTable("data_edits");
+            e.Property(x => x.At).HasDefaultValueSql("sysdatetimeoffset()");
+            e.Property(x => x.TableName).HasMaxLength(64);
+            e.Property(x => x.RowKey).HasMaxLength(400);
+            e.Property(x => x.Action).HasMaxLength(10);
+            e.Property(x => x.Changes).HasColumnType("nvarchar(max)");
+            e.HasIndex(x => new { x.TableName, x.At });
+            e.ToTable(t => t.HasCheckConstraint("ck_data_edits_action", "action in ('insert','update','delete')"));
+        });
         b.Entity<Notification>(e =>
         {
             e.ToTable("notifications");

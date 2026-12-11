@@ -88,3 +88,19 @@ public class MonthReopen
     public string? ByEmp { get; set; }
     public DateTimeOffset? ClosedEarlyAt { get; set; }
 }
+
+/// <summary>Table data_edits (not in the ERD): audit of direct edits made in the "Dữ liệu" tab.</summary>
+public class DataEdit
+{
+    public Guid Id { get; set; }
+    public DateTimeOffset At { get; set; }
+    public string? ByEmp { get; set; }
+    public string? ByEmail { get; set; }
+    public string TableName { get; set; } = "";
+    /// <summary>Primary key of the row, e.g. "employee_id=NV003; work_date=2026-12-09".</summary>
+    public string RowKey { get; set; } = "";
+    /// <summary>'insert' | 'update' | 'delete'</summary>
+    public string Action { get; set; } = "";
+    /// <summary>JSON [[column, old, new], ...]</summary>
+    public string Changes { get; set; } = "[]";
+}

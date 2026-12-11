@@ -17,7 +17,7 @@ public sealed class DataBrowserService(AppDbContext db, AccessService access)
     public const int PageSize = 100;
 
     /// <summary>The ERD tables plus the login accounts table.</summary>
-    public static readonly string[] Tables = [.. AppDbContext.ErdTables, "AspNetUsers"];
+    public static readonly string[] Tables = [.. AppDbContext.ErdTables, "data_edits", "AspNetUsers"];
 
     private static readonly Regex Secret = new("hash|stamp|token|secret", RegexOptions.IgnoreCase);
 
@@ -39,7 +39,7 @@ public sealed class DataBrowserService(AppDbContext db, AccessService access)
         if (conn.State != ConnectionState.Open) await conn.OpenAsync();
         await using var cmd = conn.CreateCommand();
         // Table name comes from the whitelist above; paging values are integers.
-        cmd.CommandText = $"SELECT * FROM [{table}] ORDER BY 1 OFFSET {Math.Max(page, 0) * PageSize} ROWS FETCH NEXT {PageSize} ROWS ONLY";
+        cmd.CommandText = $"SELECT * FROM [{table}] ORDER BY {(table == "data_edits" ? "[at] DESC" : "1")} OFFSET {Math.Max(page, 0) * PageSize} ROWS FETCH NEXT {PageSize} ROWS ONLY";
         await using var r = await cmd.ExecuteReaderAsync();
         var keep = Enumerable.Range(0, r.FieldCount).Where(i => !Secret.IsMatch(r.GetName(i))).ToArray();
         var cols = keep.Select(r.GetName).ToList();

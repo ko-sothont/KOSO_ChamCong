@@ -263,6 +263,61 @@ namespace KDSO.ChamCong.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.DataEdit", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)")
+                        .HasColumnName("action");
+
+                    b.Property<DateTimeOffset>("At")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("at")
+                        .HasDefaultValueSql("sysdatetimeoffset()");
+
+                    b.Property<string>("ByEmail")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("by_email");
+
+                    b.Property<string>("ByEmp")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("by_emp");
+
+                    b.Property<string>("Changes")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("changes");
+
+                    b.Property<string>("RowKey")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)")
+                        .HasColumnName("row_key");
+
+                    b.Property<string>("TableName")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("table_name");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TableName", "At");
+
+                    b.ToTable("data_edits", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_data_edits_action", "action in ('insert','update','delete')");
+                        });
+                });
+
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Employee", b =>
                 {
                     b.Property<string>("Id")
