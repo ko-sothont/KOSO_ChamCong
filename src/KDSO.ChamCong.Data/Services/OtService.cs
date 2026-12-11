@@ -4,6 +4,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace KDSO.ChamCong.Data.Services;
 
+/// <summary>One Group OT message. Status: 'wait' | 'ok' | 'no' | 'gone' (request no longer exists).</summary>
+public sealed record OtMsg(OtFeed Msg, string ByName, string Status, IReadOnlyList<HistStep> Hist);
+
 public sealed class OtRow
 {
     public OtRequest Req { get; init; } = null!;
@@ -139,6 +142,44 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         db.ChangeTracker.Clear();
         access.Demand(access.IsMember());
         return await db.OtFeed.AsNoTracking().Where(f => f.Ym == ym).OrderByDescending(f => f.At).Take(200).ToListAsync();
+    }
+
+    /// <summary>
+    /// Group OT like Group Off: one message per OT request (its "gửi lệnh" item), the request's current state and the
+    /// steps taken (gửi, duyệt / từ chối, chờ duyệt).
+    /// </summary>
+    public async Task<IReadOnlyList<OtMsg>> MessagesAsync(string ym)
+    {
+        var items = await FeedAsync(ym);
+        var refs = items.Select(i => i.Ref).Where(r => r != null).Distinct().ToList();
+        var keys = refs.Select(r => r!.Split('|')).Where(p => p.Length == 2 && DateTime.TryParse(p[1], out _))
+            .Select(p => (Emp: p[0], Day: DateTime.Parse(p[1]).Date)).ToList();
+        var emps = keys.Select(k => k.Emp).Distinct().ToList();
+        var days = keys.Select(k => k.Day).Distinct().ToList();
+        var reqs = (await db.OtRequests.AsNoTracking().Where(o => emps.Contains(o.EmployeeId) && days.Contains(o.WorkDate)).ToListAsync())
+            .ToDictionary(o => o.EmployeeId + "|" + o.WorkDate.ToString("yyyy-MM-dd"));
+        string Name(string? id) => id == null || id == "owner" ? "Admin" : access.Emp(id)?.Name ?? id;
+
+        var list = new List<OtMsg>();
+        foreach (var g in items.GroupBy(i => i.Ref ?? i.Id.ToString()))
+        {
+            var steps = g.OrderBy(i => i.At).ToList();
+            var head = steps.LastOrDefault(i => i.Kind == "req") ?? steps[0];
+            var req = reqs.GetValueOrDefault(g.Key);
+            var empId = g.Key.Split('|')[0];
+            var hist = new List<HistStep>();
+            foreach (var i in steps.Where(i => i.At >= head.At))
+            {
+                if (i.Kind == "req")
+                    hist.Add(new HistStep("c", "Gửi lệnh", Name(i.ByEmp) + (i.ByEmp != null && i.ByEmp != empId ? " (gửi hộ " + Name(empId) + ")" : ""), i.At));
+                else if (i.Kind is "ok" or "no")
+                    hist.Add(new HistStep(i.Kind == "ok" ? "o" : "n", (i.Kind == "ok" ? "Duyệt" : "Từ chối") + (req?.DecidedAs is { } r ? " · " + r : ""), Name(i.ByEmp), i.At));
+            }
+            var status = req?.Status ?? (steps.LastOrDefault(i => i.Kind is "ok" or "no")?.Kind ?? "gone");
+            if (status == "wait") hist.Add(new HistStep("w", "Chờ duyệt", req?.ApproverId != null ? Name(req.ApproverId) : "Quản lý", null));
+            list.Add(new OtMsg(head, Name(head.ByEmp), status, hist));
+        }
+        return list.OrderByDescending(m => m.Msg.At).ToList();
     }
 
     private void Publish(string empId, DateTime day, string? to)

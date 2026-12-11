@@ -44,11 +44,38 @@
                 }
             </div>
         </div>
-        <aside class="feed" aria-label="Group OT"><div class="fh"><b># Group OT</b><span>@_feed.Count</span></div>
+        <aside class="feed" aria-label="Group OT"><div class="fh"><b># Group OT</b><span>@_feed.Count lệnh OT · tháng @_month.Month/@_month.Year</span></div>
             <div class="fb">
+                @if (_feed.Count == 0)
+                {
+                    <div class="empty">Chưa có lệnh OT nào trong tháng. Khi có người gửi lệnh, thông báo sẽ hiện ở đây.</div>
+                }
                 @foreach (var x in _feed)
                 {
-                    <div class="msg"><span>@x.Text</span><time>@x.At.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</time></div>
+                    <div class="msg">
+                        <span class="ava" style="background:@(x.Msg.ByEmp == null ? "#714b67" : Ui.Pcol(x.Msg.ByEmp))">@(x.Msg.ByEmp == null ? "AD" : Ui.Ini(x.ByName))</span>
+                        <div>
+                            <div class="who"><b>@x.ByName</b>@x.Msg.At.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</div>
+                            <div class="bub">
+                                @switch (x.Status)
+                                {
+                                    case "ok": <span class="tagok">ĐÃ DUYỆT</span> break;
+                                    case "no": <span class="tagok tagx">TỪ CHỐI</span> break;
+                                    case "wait": <span class="tagok tagw">CHỜ DUYỆT</span> break;
+                                    default: <span class="tagok tagx">ĐÃ HUỶ</span> break;
+                                }@x.Msg.Text
+                                @if (x.Hist.Count > 0)
+                                {
+                                    <div class="lh">
+                                        @foreach (var h in x.Hist)
+                                        {
+                                            <div class="@h.Kind"><i></i><b>@h.Label</b><time>@(h.At is { } t ? t.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm · dd/MM") : "")</time><span>@h.Who</span></div>
+                                        }
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    </div>
                 }
             </div>
         </aside>
@@ -161,7 +188,7 @@
 @code {
     private DateTime _month;
     private IReadOnlyList<OtRow> _rows = [];
-    private IReadOnlyList<OtFeed> _feed = [];
+    private IReadOnlyList<OtMsg> _feed = [];
     private MonthGrid? _grid;
     private IReadOnlyList<Project> _projects = [];
     private IReadOnlyList<Choice> _approvers = [];
@@ -190,7 +217,7 @@
         _otMin = ctx.Settings.OtMin; _reqDay = ctx.Settings.OtReqDay; _closeDay = ctx.Settings.OtCloseDay;
         var ym = Fmt.Ym(_month);
         _rows = await Ot.ListAsync(ym);
-        _feed = await Ot.FeedAsync(ym);
+        _feed = await Ot.MessagesAsync(ym);
         _grid = await Att.GetMonthAsync(ym);
         _close = await _closeSvc.CloseAsync(ym);
         _closeDayOf = await _closeSvc.CloseDayAsync(ym);

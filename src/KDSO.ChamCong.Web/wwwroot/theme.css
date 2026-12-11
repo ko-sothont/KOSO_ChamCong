@@ -131,3 +131,5 @@ table.acct{width:100%}
 table.acct th{text-align:left;background:transparent}
 table.acct td{text-align:left;padding:10px 10px 10px 0;border-bottom:1px solid var(--line)}
 table.acct tr:last-child td{border-bottom:0}
+/* Group OT: waiting tag */
+.msg .tagw{background:#b7791f}
