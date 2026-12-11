@@ -1,0 +1,18 @@
+@inject VnClock Clock
+@* Header card at the top of each page: icon, kicker, title, date or subtitle, actions on the right. *@
+<div class="phead">
+    <span class="phico"><Icon Name="@Icon" Size="22" /></span>
+    <div class="phtx">
+        <div class="phkick">KDSO Chấm công</div>
+        <h2>@Title</h2>
+        <div class="phsub">@(Sub ?? Fmt.LongDate(Clock.Today))</div>
+    </div>
+    @if (ChildContent != null) { <div class="phact">@ChildContent</div> }
+</div>
+
+@code {
+    [Parameter] public string Icon { get; set; } = "chart";
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public string? Sub { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -16,8 +16,7 @@ else if (_o == null)
 else
 {
     var o = _o; var s = o.Month; var r = o.TodayRec; var c = o.TodayCalc; var sh = o.TodayShift;
-    <h2>@Greeting(), @FirstName(o.Me.Name)</h2>
-    <p class="sub">@Fmt.LongDate(o.Today) · Tình hình tháng @o.Today.Month/@o.Today.Year của bạn, tính đến hôm nay.</p>
+    <PageHead Icon="chart" Title="@($"{Greeting()}, {FirstName(o.Me.Name)}")" Sub="@($"{Fmt.LongDate(o.Today)} · Tình hình tháng {o.Today.Month}/{o.Today.Year} của bạn, tính đến hôm nay.")" />
     @if (o.Kpi is { } kk)
     {
         <div class="ovk" style="margin-bottom:16px" aria-label="@(o.KpiIsCompany ? "Hôm nay toàn công ty" : "Hôm nay của nhóm")">

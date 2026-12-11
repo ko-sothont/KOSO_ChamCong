@@ -8,7 +8,7 @@
 <PageTitle>Bảng công · Chấm công</PageTitle>
 
 <section class="band"><div class="wrap">
-    <h2>Bảng công tháng</h2>
+    <PageHead Icon="table" Title="Bảng công tháng" />
     <p class="sub">Công chuẩn tháng: @Fmt.Num(_grid?.StdDays ?? 0). Bấm vào một ô để sửa giờ vào, giờ ra.</p>
     <div class="mhead">
         <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>

@@ -11,6 +11,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;700;800&family=JetBrains+Mono:wght@700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="@Assets["app.css"]" />
     <link rel="stylesheet" href="@Assets["site.css"]" />
+    <link rel="stylesheet" href="@Assets["theme.css"]" />
+    <script>try{document.documentElement.dataset.theme=localStorage.getItem('kd-theme')||'dark'}catch{document.documentElement.dataset.theme='dark'}</script>
     <ImportMap />
     <HeadOutlet @rendermode="PageRenderMode" />
 </head>

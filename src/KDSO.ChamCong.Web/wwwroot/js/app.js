@@ -10,6 +10,12 @@ window.kd = {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
   focus: (sel) => document.querySelector(sel)?.focus(),
+  // Dark is the default; the choice is remembered per browser.
+  toggleTheme: () => {
+    const next = document.documentElement.dataset.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('kd-theme', next); } catch { }
+  },
 };
 // Enter in an input with data-enter="<button id>" clicks that button instead of submitting the form.
 document.addEventListener('keydown', (e) => {
@@ -26,3 +32,14 @@ document.addEventListener('dragstart', (e) => { const c = e.target.closest?.('.k
   }
   setTimeout(tick, 1000);
 })();
+
+// Header drop-down menus (<details>): close on outside click, on Escape and after choosing an item.
+document.addEventListener('click', (e) => {
+  document.querySelectorAll('details.navdd[open]').forEach((d) => {
+    if (!d.contains(e.target) || e.target.closest('.ddmenu a')) d.open = false;
+  });
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  document.querySelectorAll('details.navdd[open]').forEach((d) => { d.open = false; d.querySelector('summary')?.focus(); });
+});

@@ -1,0 +1,133 @@
+/* Navy theme (dark by default, light variant), compact header, page head cards.
+   Loaded after app.css (reference port) and site.css: only overrides colours and layout shell. */
+:root{
+  --bg:light-dark(#f3f5f9,#0b111b);
+  --card:light-dark(#ffffff,#111a27);
+  --card2:light-dark(#f7f9fc,#162132);
+  --ink:light-dark(#0f172a,#e5ecf5);
+  --mute:light-dark(#64748b,#8a97a8);
+  --line:light-dark(#e2e8f0,#1f2a3b);
+  --line2:light-dark(#cbd5e1,#2a3a52);
+  --house:light-dark(#ffffff,#0e1622);
+  --blue:light-dark(#2563eb,#4f8cf7);
+  --blue-ink:#fff;
+  --blue-bg:light-dark(#e6efff,#16294a);
+  --red:light-dark(#dc2626,#f87171);
+  --red-bg:light-dark(#fde8e8,#3a1519);
+  --amber:light-dark(#b45309,#fbbf24);
+  --amb-bg:light-dark(#fef3d7,#33270b);
+  --green:light-dark(#15803d,#4ade80);
+  --green-bg:light-dark(#e3f6ea,#123220);
+  --shadow:light-dark(0 1px 2px rgba(15,23,42,.06),0 1px 0 rgba(0,0,0,.2));
+  --radius:14px;
+}
+body{background:var(--bg)}
+button{background:var(--blue);color:var(--blue-ink);border-radius:10px}
+button.ghost{color:var(--ink);box-shadow:inset 0 0 0 1px var(--line2)}
+button.ghost:hover{background:var(--card2)}
+input,select,textarea,.settxt{background:var(--card2);border:1px solid var(--line2);color:var(--ink)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible,td:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.sub{color:var(--mute)}
+dialog{background:var(--card);border:1px solid var(--line);box-shadow:0 30px 60px -20px rgba(0,0,0,.55)}
+dialog::backdrop{background:rgba(3,8,16,.6)}
+
+/* ---- Header ---- */
+.hdr{position:sticky;top:0;z-index:50;display:flex;align-items:center;gap:16px;padding:10px max(2vw,14px);
+  background:var(--house);border-bottom:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:10px;color:var(--ink);text-decoration:none;font-weight:600;white-space:nowrap;flex:none}
+.brand .ico{color:var(--mute)}
+.brand b{font-weight:800}
+.mainnav{display:flex;align-items:center;gap:2px;margin:0 auto;padding:4px;border:1px solid var(--line);border-radius:14px;background:var(--card);flex-wrap:nowrap}
+.mainnav>a,.navdd>summary{display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:10px;color:var(--mute);text-decoration:none;
+  font-size:14px;font-weight:600;white-space:nowrap;cursor:pointer;list-style:none;user-select:none}
+.navdd>summary::-webkit-details-marker{display:none}
+.mainnav>a:hover,.navdd>summary:hover{color:var(--ink);background:var(--card2)}
+.mainnav>a.active,.navdd.active>summary{color:var(--ink);background:var(--card2);box-shadow:inset 0 0 0 1px var(--line2)}
+.mainnav>a.active .ico,.navdd.active>summary .ico:first-child{color:var(--blue)}
+.navdd{position:relative}
+.navdd .chev{transition:transform .15s}
+.navdd[open] .chev{transform:rotate(180deg)}
+.ddmenu{position:absolute;top:100%;left:0;margin-top:8px;min-width:200px;padding:6px;border-radius:12px;background:var(--card);border:1px solid var(--line2);
+  box-shadow:0 18px 40px -12px rgba(0,0,0,.45);display:grid;gap:2px;z-index:60}
+.ddmenu.right{left:auto;right:0}
+.ddmenu a,.ddbtn{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:14px;font-weight:500}
+.ddmenu a:hover,.ddbtn:hover{background:var(--card2)}
+.ddmenu a.active{background:var(--blue-bg);color:var(--blue);font-weight:700}
+.ddbtn{width:100%;min-height:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;cursor:pointer}
+.ddmenu form{margin:0}
+.ddinfo{display:grid;padding:8px 10px 10px;border-bottom:1px solid var(--line);margin-bottom:4px;font-size:14px}
+.ddinfo span{color:var(--mute);font-size:12.5px}
+.hright{display:flex;align-items:center;gap:6px;flex:none}
+.iconbtn{position:relative;display:grid;place-items:center;width:38px;height:38px;min-height:0;padding:0;border-radius:10px;background:transparent;color:var(--mute)}
+.iconbtn:hover{background:var(--card2);color:var(--ink)}
+.iconbtn.bell b{position:absolute;top:3px;right:2px;min-width:17px;height:17px;padding:0 4px;border-radius:99px;background:var(--red);color:#fff;font-size:10.5px;line-height:17px;margin:0}
+:root[data-theme=dark] .ico-sun,:root:not([data-theme=dark]) .ico-moon{display:none}
+.userdd>summary{padding:4px 8px 4px 4px}
+.ava{display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:var(--blue);color:#fff;font-size:12px;font-weight:800}
+.uname{color:var(--ink);font-weight:700;max-width:160px;overflow:hidden;text-overflow:ellipsis}
+@media (max-width:1280px){.mainnav>a span,.navdd:not(.userdd)>summary span{display:none}.mainnav>a,.navdd>summary{padding:8px 10px}}
+@media (max-width:700px){.brand span,.uname{display:none}.hdr{gap:8px}}
+
+/* ---- Layout ---- */
+.band{padding:18px max(2vw,14px) 28px}
+.wrap{max-width:1640px}
+.phead{display:flex;align-items:center;gap:14px;padding:16px 20px;margin:0 0 16px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow)}
+.phico{display:grid;place-items:center;width:46px;height:46px;border-radius:12px;background:var(--blue-bg);color:var(--blue);flex:none}
+.phtx{display:grid;gap:1px;min-width:0}
+.phkick{font-size:12px;color:var(--mute)}
+.phead h2{font-size:22px;line-height:1.25;margin:0;font-weight:800}
+.phsub{font-size:13px;color:var(--mute)}
+.phact{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap}
+.phead+.sub{margin-top:-4px}
+
+/* Cards and panels used by the reference pages */
+.card,.todo2,.mine-card{background:var(--card);border:1px solid var(--line);border-top-width:4px;border-radius:var(--radius);box-shadow:var(--shadow)}
+table{color:var(--ink)}
+th{background:var(--card)}
+td{background:transparent}
+.scroll{border-radius:12px}
+
+/* Chấm công: clock band (rendered under the header) */
+.clock{margin:18px max(2vw,14px) 0;padding:18px 20px;border-radius:var(--radius);background:var(--card);border:1px solid var(--line);box-shadow:var(--shadow);max-width:1640px}
+@media (min-width:1700px){.clock{margin-inline:auto}}
+.clock .t{color:var(--ink)}
+.clock .t span{color:var(--mute)}
+.clock #today{color:var(--mute)}
+.kpi div{background:var(--card2);border:1px solid var(--line)}
+.kpi strong{color:var(--ink)}
+.kpi small{color:var(--mute)}
+.kpi .r strong{color:var(--red)}
+.kpi .a strong{color:var(--amber)}
+.rackhead{margin:0 max(2vw,14px);padding:12px 0 0;max-width:1640px}
+@media (min-width:1700px){.rackhead{margin-inline:auto}}
+.rackhead .sample{color:var(--mute)}
+.rackhead input{background:var(--card2);border-color:var(--line2);color:var(--ink)}
+.rack{background:none}
+.dk{color:var(--ink);border-color:var(--line2)}
+
+/* Colours that site.css hard-codes for light only */
+.okmsg{background:var(--green-bg);color:var(--green)}
+.kbadge{background:var(--amb-bg);color:var(--amber)}
+.dbwarn{background:var(--amb-bg);color:var(--amber)}
+.acchips>button{background:var(--card);border-color:var(--line2);color:var(--ink)}
+.acchips>button.on{border-color:var(--blue);box-shadow:0 0 0 2px color-mix(in srgb,var(--blue) 30%,transparent)}
+.ast.ok{background:var(--green-bg);color:var(--green)}
+.ast.wait{background:var(--blue-bg);color:var(--blue)}
+.ast.warn{background:var(--amb-bg);color:var(--amber)}
+.ast.bad{background:var(--red-bg);color:var(--red)}
+.ast.off{background:var(--card2);color:var(--mute)}
+.tokcode{background:var(--green-bg)}
+.dbt button.danger,button.danger.ghost{color:var(--red);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--red) 45%,transparent);background:transparent}
+form button.danger:not(.ghost){background:var(--red);color:#fff}
+.seg{background:var(--card2)}
+.dbtabs button{color:var(--ink)}
+.me{display:none}
+/* Section headings inside pages are smaller than the page head */
+.wrap h2{font-size:clamp(19px,2vw,22px);margin-top:6px}
+.wrap .phead h2{font-size:22px;margin:0}
+/* Plain list tables sit in a card panel */
+.scroll:has(>table.acct),.scroll:has(>table.dbt){background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:4px 14px 8px;box-shadow:var(--shadow)}
+table.acct{width:100%}
+table.acct th{text-align:left;background:transparent}
+table.acct td{text-align:left;padding:10px 10px 10px 0;border-bottom:1px solid var(--line)}
+table.acct tr:last-child td{border-bottom:0}

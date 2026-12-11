@@ -4,28 +4,42 @@
 @inject FeedService Feed
 @inject ChangeNotifier Notifier
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 
 <Toaster>
-    <header class="top"><div class="wrap">
-        <nav class="nav">
-            <b>Chấm công</b>
-            <span class="tabs" role="tablist">
-                @foreach (var t in _tabs)
-                {
-                    <NavLink href="@t.Href" Match="@(t.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)" ActiveClass="active">@t.Label</NavLink>
-                }
-            </span>
-            <button type="button" class="bell" @onclick="OpenBell"><span>Thông báo</span>@if (_unread > 0)
-                {
-                    <b>@_unread</b>
-                }</button>
-            <span class="me">
-                <span>@_who</span>
-                <form method="post" action="/dang-xuat"><AntiforgeryToken /><button type="submit">Đăng xuất</button></form>
-            </span>
+    <header class="hdr">
+        <a class="brand" href="/"><Icon Name="grid" Size="18" /><span>KDSO <b>Chấm công</b></span></a>
+        <nav class="mainnav" aria-label="Các mục chính">
+            @foreach (var t in _tabs.Where(t => t.Group == null))
+            {
+                <NavLink href="@t.Href" Match="@(t.Href == "/" ? NavLinkMatch.All : NavLinkMatch.Prefix)" ActiveClass="active"><Icon Name="@t.Icon" Size="16" /><span>@t.Label</span></NavLink>
+            }
+            @foreach (var g in _tabs.Where(t => t.Group != null).GroupBy(t => t.Group!))
+            {
+                <details class="navdd @(g.Any(IsCurrent) ? "active" : "")">
+                    <summary><Icon Name="@(g.Key == Tabs.Manage ? "shield" : "sliders")" Size="16" /><span>@g.Key</span><Icon Name="chevron" Size="14" Class="chev" /></summary>
+                    <div class="ddmenu">
+                        @foreach (var t in g)
+                        {
+                            <NavLink href="@t.Href" Match="NavLinkMatch.Prefix" ActiveClass="active"><Icon Name="@t.Icon" Size="16" /><span>@t.Label</span></NavLink>
+                        }
+                    </div>
+                </details>
+            }
         </nav>
-        <SectionOutlet SectionName="top-extra" />
-    </div></header>
+        <div class="hright">
+            <button type="button" class="iconbtn" title="Đổi giao diện sáng / tối" aria-label="Đổi giao diện sáng / tối" onclick="kd.toggleTheme()"><Icon Name="sun" Class="ico-sun" /><Icon Name="moon" Class="ico-moon" /></button>
+            <button type="button" class="iconbtn bell" title="Thông báo" aria-label="Thông báo@(_unread > 0 ? $", {_unread} chưa đọc" : "")" @onclick="OpenBell"><Icon Name="bell" />@if (_unread > 0) { <b>@_unread</b> }</button>
+            <details class="navdd userdd">
+                <summary><span class="ava">@_ini</span><span class="uname">@_who</span><Icon Name="chevron" Size="14" Class="chev" /></summary>
+                <div class="ddmenu right">
+                    <div class="ddinfo"><b>@_who</b><span>@_email</span></div>
+                    <form method="post" action="/dang-xuat"><AntiforgeryToken /><button type="submit" class="ddbtn"><Icon Name="logout" Size="16" /><span>Đăng xuất</span></button></form>
+                </div>
+            </details>
+        </div>
+    </header>
+    <SectionOutlet SectionName="top-extra" />
 
     @if (_ready)
     {
@@ -53,6 +67,8 @@
     private IReadOnlyList<Tabs.Tab> _tabs = [];
     private int _unread;
     private string _who = "";
+    private string _ini = "";
+    private string? _email;
     private bool _ready;
     private IReadOnlyList<Notification> _notes = [];
 
@@ -62,6 +78,9 @@
         _tabs = Tabs.Visible(Access);
         var e = Access.Emp(Access.MeEmp());
         _who = e != null ? e.Name : Access.IsOwner() ? (Access.Email + " · Owner") : (Access.Email ?? "");
+        _ini = e != null ? Ui.Ini(e.Name) : (Access.Email ?? "?")[..1].ToUpperInvariant();
+        _email = Access.Email;
+        Nav.LocationChanged += OnNav;
         _unread = await Feed.UnreadAsync();
         _ready = true;
         Notifier.Changed += OnChanged;
@@ -101,5 +120,17 @@
         _unread = 0;
     }
 
-    public void Dispose() => Notifier.Changed -= OnChanged;
+    private bool IsCurrent(Tabs.Tab t)
+    {
+        var path = "/" + Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0];
+        return path.StartsWith(t.Href, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private void OnNav(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e) => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        Notifier.Changed -= OnChanged;
+        Nav.LocationChanged -= OnNav;
+    }
 }

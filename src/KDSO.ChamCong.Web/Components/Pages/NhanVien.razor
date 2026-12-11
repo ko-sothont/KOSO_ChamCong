@@ -13,7 +13,7 @@
 }
 else
 {
-    <h2>Nhân viên & phân quyền</h2>
+    <PageHead Icon="users" Title="Nhân viên & phân quyền" />
     <p class="sub">Danh sách nhân viên hiện tại. Bấm <b>Sửa</b> ở cuối dòng để chỉnh thông tin; mỗi lần sửa đều lưu lại ai sửa, lúc nào, sửa gì. Mỗi người đăng nhập bằng email khai ở đây, sau khi kích hoạt bằng mã do Admin cấp.</p>
     <div class="etool"><button type="button" @onclick="OpenNew">+ Thêm nhân viên mới</button>
         <input type="search" @bind="_q" @bind:event="oninput" placeholder="Tìm theo tên, mã, SĐT, chức danh…" aria-label="Tìm nhân viên" /><span>@Shown().Count nhân viên</span></div>
