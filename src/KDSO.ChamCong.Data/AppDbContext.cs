@@ -36,6 +36,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
     public DbSet<GroupFeed> GroupFeed => Set<GroupFeed>();
     public DbSet<DataEdit> DataEdits => Set<DataEdit>();
+    public DbSet<ApiToken> ApiTokens => Set<ApiToken>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<OtFeed> OtFeed => Set<OtFeed>();
     public DbSet<MonthSubmission> MonthSubmissions => Set<MonthSubmission>();
@@ -187,6 +188,18 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         });
 
         b.Entity<GroupFeed>(e => { e.ToTable("group_feed"); e.Property(x => x.At).HasDefaultValueSql("sysdatetimeoffset()"); });
+        b.Entity<ApiToken>(e =>
+        {
+            e.ToTable("api_tokens");
+            e.Property(x => x.EmployeeId).HasMaxLength(20);
+            e.Property(x => x.Name).HasMaxLength(100);
+            e.Property(x => x.Prefix).HasMaxLength(16);
+            e.Property(x => x.TokenHash).HasMaxLength(64);
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("sysdatetimeoffset()");
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.EmployeeId);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+        });
         b.Entity<DataEdit>(e =>
         {
             e.ToTable("data_edits");

@@ -49,6 +49,7 @@ public sealed class SchemaService(AppDbContext db, AccessService access)
         ["month_close_history"] = "Lịch sử điều chỉnh số đã chốt và nhật ký gửi / mở lại.",
         ["month_reopens"] = "Admin mở lại tháng cho một nhân viên đến hạn nào.",
         ["data_edits"] = "Nhật ký sửa trực tiếp ở tab Dữ liệu: ai sửa, lúc nào, bảng nào, dòng nào, cũ → mới. Không thuộc ERD.",
+        ["api_tokens"] = "Mã kết nối Revit của nhân viên: chỉ lưu bản băm SHA-256, lần dùng cuối, ngày thu hồi. Không thuộc ERD.",
         ["AspNetUsers"] = "Tài khoản đăng nhập (email, mật khẩu đã mã hoá, mã kích hoạt). Không thuộc ERD.",
     };
 

@@ -10,6 +10,7 @@ window.kd = {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   },
   focus: (sel) => document.querySelector(sel)?.focus(),
+  copy: async (text) => { try { await navigator.clipboard.writeText(text); return true; } catch { return false; } },
 };
 // Enter in an input with data-enter="<button id>" clicks that button instead of submitting the form.
 document.addEventListener('keydown', (e) => {

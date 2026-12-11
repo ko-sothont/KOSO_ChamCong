@@ -17,7 +17,11 @@ builder.Services.AddDbContext<AppDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("Default")), ServiceLifetime.Transient, ServiceLifetime.Singleton);
 
 builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
-builder.Services.AddAuthorization();
+// Revit add-ins: connection code in "Authorization: Bearer" (only for /api/v1, never the web cookie).
+builder.Services.AddAuthentication().AddScheme<AuthenticationSchemeOptions, RevitTokenHandler>(RevitTokenHandler.SchemeName, null);
+builder.Services.AddAuthorization(o => o.AddPolicy(RevitTokenHandler.PolicyName, p => p
+    .AddAuthenticationSchemes(RevitTokenHandler.SchemeName).RequireAuthenticatedUser()));
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddIdentityCore<AppUser>(o =>
     {
         o.User.RequireUniqueEmail = true;
@@ -77,6 +81,8 @@ builder.Services.AddScoped<SettingsService>();
 builder.Services.AddScoped<OverviewService>();
 builder.Services.AddScoped<ProjectService>();
 builder.Services.AddScoped<TaskService>();
+builder.Services.AddScoped<ApiTokenService>();
+builder.Services.AddScoped<RevitApiService>();
 builder.Services.AddScoped<MonthCloseService>();
 builder.Services.AddHostedService<MonthCloseWorker>();
 
@@ -114,6 +120,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.MapAccountEndpoints();
+app.MapRevitApi();
 
 app.Run();
 

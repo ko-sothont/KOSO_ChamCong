@@ -274,6 +274,19 @@ public sealed class ProjectService(AppDbContext db, AccessService access, Attend
             .OrderBy(a => a.Id).ToListAsync();
     }
 
+    /// <summary>Hours of a day that must be allocated (rule "tổng phân bổ = giờ làm"); 0 without attendance.</summary>
+    public async Task<decimal> WorkedHoursAsync(string empId, DateTime day)
+    {
+        await access.LoadAsync();
+        access.Demand(access.CanViewEmp(empId));
+        day = day.Date;
+        var ctx = await att.RuleContextAsync();
+        var rec = await db.Attendance.AsNoTracking().Include(a => a.Ot).FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == day);
+        if (rec == null) return 0;
+        var input = AttendanceService.ToInput(rec);
+        return AllocationRules.Total(input.Status, input.LeaveFraction, input.HalfPart, input.In, input.Out, day, ctx);
+    }
+
     /// <summary>Reference mine(): Admin or the employee edits the allocation (schema policy on time_allocations).</summary>
     public bool CanAllocate(string empId) => access.IsAdmin() || access.MeEmp() == empId;
 

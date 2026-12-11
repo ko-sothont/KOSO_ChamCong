@@ -1,0 +1,110 @@
+@page "/ket-noi-revit"
+@attribute [Authorize]
+@inherits PageBase
+@inject ApiTokenService Tokens
+@inject NavigationManager Nav
+
+<PageTitle>Kết nối Revit · Chấm công</PageTitle>
+
+<section class="band" id="ket-noi-revit"><div class="wrap">
+    <h2>Kết nối Revit</h2>
+    <p class="sub">Add-in Revit dùng <b>mã kết nối</b> để xem dự án, công việc của anh/chị, đổi trạng thái việc, tích checklist và ghi giờ làm theo dự án, với đúng quyền như trên web. Add-in không cần lưu mật khẩu. Mã chỉ hiện <b>một lần</b> lúc tạo; mất mã thì thu hồi và tạo mã mới. Khi nghỉ việc, mọi mã tự hết hiệu lực.</p>
+
+    @if (!Loaded) { }
+    else if (Access.MeEmp() == null)
+    {
+        <p class="sub">Tài khoản này không gắn với nhân viên nào nên không tạo được mã kết nối.</p>
+    }
+    else
+    {
+        <div class="card">
+            <h3 style="margin-top:0">Tạo mã mới</h3>
+            <form class="lf" @onsubmit="Create" @onsubmit:preventDefault>
+                <label>Tên mã (để nhận ra máy hoặc add-in dùng mã)
+                    <input @bind="_name" maxlength="100" placeholder="Ví dụ: Revit máy văn phòng" />
+                </label>
+                @if (Error != null) { <div class="err">@Error</div> }
+                <div class="btns"><button>Tạo mã</button></div>
+            </form>
+            @if (_code != null)
+            {
+                <div class="tokcode" role="status">
+                    <span>Mã mới (chỉ hiện lần này):</span>
+                    <code id="newcode">@_code</code>
+                    <button type="button" @onclick="Copy">@(_copied ? "Đã chép" : "Chép mã")</button>
+                </div>
+                <p class="sub">Dán mã này vào phần cài đặt của add-in, cùng địa chỉ máy chủ <code>@Nav.BaseUri</code>.</p>
+            }
+        </div>
+
+        <h3>Mã của tôi</h3>
+        @if (_list.Count == 0)
+        {
+            <p class="sub">Chưa có mã nào.</p>
+        }
+        else
+        {
+            <div class="scroll"><table>
+                <thead><tr><th>Tên</th><th>Mã bắt đầu bằng</th><th>Tạo lúc</th><th>Dùng lần cuối</th><th>Trạng thái</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var t in _list)
+                    {
+                        <tr class="tokrow @(t.RevokedAt != null ? "off" : "")">
+                            <td>@t.Name</td>
+                            <td><code>@(t.Prefix)…</code></td>
+                            <td>@When(t.CreatedAt)</td>
+                            <td>@(t.LastUsedAt is { } u ? When(u) : "Chưa dùng")</td>
+                            <td>@(t.RevokedAt is { } r ? "Đã thu hồi " + When(r) : "Đang dùng")</td>
+                            <td>@if (t.RevokedAt == null) { <button type="button" class="ghost danger" @onclick="() => Revoke(t.Id)">Thu hồi</button> }</td>
+                        </tr>
+                    }
+                </tbody>
+            </table></div>
+        }
+
+        <details class="apiref" style="margin-top:18px">
+            <summary>Dành cho người viết add-in: các lệnh API</summary>
+            <p class="sub">Gửi header <code>Authorization: Bearer &lt;mã&gt;</code>. Ngày dạng <code>yyyy-MM-dd</code>. Lớp dữ liệu dùng chung nằm trong <code>KDSO.ChamCong.Core.Api</code>. Chi tiết: <code>docs/REVIT-API.md</code>.</p>
+            <ul>
+                <li><code>GET api/v1/me</code>: tôi là ai</li>
+                <li><code>GET api/v1/projects</code>: dự án tôi thấy được, kèm tiến độ</li>
+                <li><code>GET api/v1/projects/{id}/tasks?mine=true</code>: công việc của tôi trong dự án</li>
+                <li><code>PUT api/v1/tasks/{id}/stage</code> <code>{"stage":1}</code>: đổi trạng thái (0 Cần làm · 1 Đang làm · 2 Chờ kiểm tra · 3 Hoàn thành)</li>
+                <li><code>PUT api/v1/tasks/{id}/checklist/{index}</code> <code>{"done":true}</code>: tích checklist (index từ 0)</li>
+                <li><code>GET / PUT api/v1/allocations/{ngày}</code> <code>{"rows":[{"projectId":"DA001","category":"Dựng mô hình","hours":8}]}</code>: giờ làm theo dự án của một ngày (tổng phải bằng giờ làm)</li>
+            </ul>
+        </details>
+    }
+</div></section>
+
+@code {
+    private IReadOnlyList<TokenInfo> _list = [];
+    private string _name = "";
+    private string? _code;
+    private bool _copied;
+
+    protected override string[] WatchTables => [];
+
+    protected override async Task ReloadAsync() => _list = await Tokens.MineAsync();
+
+    private static string When(DateTimeOffset t) => t.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm · dd/MM/yyyy");
+
+    private async Task Create()
+    {
+        string? code = null;
+        if (await Run(async () => code = await Tokens.CreateAsync(_name), "Đã tạo mã kết nối"))
+        {
+            _code = code;
+            _copied = false;
+            _name = "";
+        }
+    }
+
+    private async Task Copy() => _copied = await JS.InvokeAsync<bool>("kd.copy", _code);
+
+    private async Task Revoke(Guid id)
+    {
+        if (await Run(() => Tokens.RevokeAsync(id), "Đã thu hồi mã"))
+            _code = null;
+    }
+}

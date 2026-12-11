@@ -17,7 +17,7 @@ public sealed class DataBrowserService(AppDbContext db, AccessService access)
     public const int PageSize = 100;
 
     /// <summary>The ERD tables plus the login accounts table.</summary>
-    public static readonly string[] Tables = [.. AppDbContext.ErdTables, "data_edits", "AspNetUsers"];
+    public static readonly string[] Tables = [.. AppDbContext.ErdTables, "data_edits", "api_tokens", "AspNetUsers"];
 
     private static readonly Regex Secret = new("hash|stamp|token|secret", RegexOptions.IgnoreCase);
 

@@ -7,9 +7,15 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace KDSO.ChamCong.Web;
 
-public sealed class WebUserContext(AuthenticationStateProvider auth) : IUserContext
+/// <summary>Blazor circuits use the authentication state; Revit API requests use the user of the request (connection code).</summary>
+public sealed class WebUserContext(AuthenticationStateProvider auth, IHttpContextAccessor http) : IUserContext
 {
-    public async Task<ClaimsPrincipal> GetUserAsync() => (await auth.GetAuthenticationStateAsync()).User;
+    public async Task<ClaimsPrincipal> GetUserAsync()
+    {
+        var u = http.HttpContext?.User;
+        if (u?.Identity is { IsAuthenticated: true, AuthenticationType: RevitTokenHandler.SchemeName }) return u;
+        return (await auth.GetAuthenticationStateAsync()).User;
+    }
 }
 
 public sealed class VietnameseIdentityErrors : IdentityErrorDescriber

@@ -184,6 +184,21 @@ public sealed class TaskService(AppDbContext db, AccessService access, ChangeNot
         return $"{t.Title} → {TaskRules.Stages[stage]}";
     }
 
+    /// <summary>Ticks or unticks one checklist line (index from 0). Same permission as editing the task (seeT).</summary>
+    public async Task SetChecklistItemAsync(string id, int index, bool done)
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        var t = await LoadEditableAsync(id);
+        var items = ReadChecklist(t.Checklist);
+        if (index < 0 || index >= items.Count) throw new InvalidOperationException($"Việc {t.Id} không có dòng checklist số {index + 1}");
+        if (items[index].D == done) return;
+        items[index].D = done;
+        t.Checklist = WriteChecklist(items);
+        await db.SaveChangesAsync();
+        Publish();
+    }
+
     public async Task DeleteAsync(string id)
     {
         await access.LoadAsync();
