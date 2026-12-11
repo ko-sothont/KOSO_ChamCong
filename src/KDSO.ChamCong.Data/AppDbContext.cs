@@ -13,6 +13,8 @@ public class AppUser : IdentityUser<Guid>
 {
     public string? ActivationCodeHash { get; set; }
     public DateTimeOffset? ActivationExpires { get; set; }
+    /// <summary>Added (not in the ERD): last successful sign in, shown in tab Tài khoản.</summary>
+    public DateTimeOffset? LastLoginAt { get; set; }
 }
 
 public class AppDbContext(DbContextOptions<AppDbContext> options)

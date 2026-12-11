@@ -33,12 +33,14 @@ public static class AccountEndpoints
             switch (await acc.CheckAsync(email))
             {
                 case LoginCheck.Left: return Results.LocalRedirect(back + "&err=left");
+                case LoginCheck.Disabled: return Results.LocalRedirect(back + "&err=disabled");
                 case LoginCheck.NotActivated: return Results.LocalRedirect(back + "&err=inactive");
                 case LoginCheck.Unknown: return Results.LocalRedirect(back + "&err=wrong");
             }
             var r = await signIn.PasswordSignInAsync(email, password ?? "", isPersistent: true, lockoutOnFailure: true);
             if (r.IsLockedOut) return Results.LocalRedirect(back + "&err=locked");
             if (!r.Succeeded) return Results.LocalRedirect(back + "&err=wrong");
+            await acc.RecordLoginAsync(email);
             return Results.LocalRedirect(Safe(returnUrl));
         });
 
@@ -50,6 +52,7 @@ public static class AccountEndpoints
             if (err != null)
                 return Results.LocalRedirect("/kich-hoat?email=" + Uri.EscapeDataString(email) + "&msg=" + Uri.EscapeDataString(err));
             await signIn.PasswordSignInAsync(email, password!, isPersistent: true, lockoutOnFailure: false);
+            await acc.RecordLoginAsync(email);
             return Results.LocalRedirect("/");
         });
 

@@ -1,0 +1,117 @@
+using System.Security.Claims;
+using KDSO.ChamCong.Core.Entities;
+using KDSO.ChamCong.Data;
+using KDSO.ChamCong.Data.Seed;
+using KDSO.ChamCong.Data.Services;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+
+namespace KDSO.ChamCong.Tests.Services;
+
+/// <summary>Tab Tài khoản: account states, Admin lock / unlock, history, permission (SQL Server LocalDB).</summary>
+public sealed class AccountAdminTests : IAsyncLifetime
+{
+    private readonly string _cs = $"Server=(localdb)\\MSSQLLocalDB;Database=KdsoTest_acc_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 11, 3, 0, 0, TimeSpan.Zero));
+    private ServiceProvider _sp = null!;
+
+    private AppDbContext Db() => new(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(_cs).Options);
+
+    private sealed class User(string email) : IUserContext
+    {
+        public Task<ClaimsPrincipal> GetUserAsync() => Task.FromResult(new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Email, email), new Claim(ClaimTypes.Name, email)], "test")));
+    }
+
+    private AccountService As(string empId)
+    {
+        var scope = _sp.CreateScope();
+        var access = new AccessService(Db(), new User(empId.ToLowerInvariant() + "@demo.local"), new VnClock(_time));
+        return new AccountService(Db(), scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>(), access, _time);
+    }
+
+    public async Task InitializeAsync()
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddDbContext<AppDbContext>(o => o.UseSqlServer(_cs), ServiceLifetime.Transient);
+        services.AddSingleton<TimeProvider>(_time);
+        services.AddIdentityCore<AppUser>(o => { o.Password.RequireNonAlphanumeric = false; o.Password.RequireUppercase = false; })
+            .AddEntityFrameworkStores<AppDbContext>();
+        _sp = services.BuildServiceProvider();
+
+        await using var db = Db();
+        await db.Database.MigrateAsync();
+        await DefaultSeed.EnsureAsync(db, null);
+        var i = 0;
+        foreach (var (id, admin) in new[] { ("NV001", true), ("NV002", false), ("NV003", false) })
+            db.Employees.Add(new Employee { Id = id, Name = "Người " + id, Email = id.ToLowerInvariant() + "@demo.local", IsAdmin = admin, Sort = ++i });
+        db.Employees.Add(new Employee { Id = "NV004", Name = "Không email", Sort = ++i });
+        await db.SaveChangesAsync();
+
+        var users = _sp.CreateScope().ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        foreach (var id in new[] { "NV001", "NV002" })
+        {
+            var email = id.ToLowerInvariant() + "@demo.local";
+            Assert.True((await users.CreateAsync(new AppUser { UserName = email, Email = email, EmailConfirmed = true }, "matkhau123")).Succeeded);
+        }
+    }
+
+    public async Task DisposeAsync()
+    {
+        await _sp.DisposeAsync();
+        await using var db = Db();
+        await db.Database.EnsureDeletedAsync();
+    }
+
+    [Fact]
+    public async Task Lists_every_employee_with_account_state()
+    {
+        var rows = await As("NV001").AccountsAsync();
+        Assert.Equal(AccountState.Active, rows.Single(r => r.EmpId == "NV002").State);
+        Assert.Equal(AccountState.NoCode, rows.Single(r => r.EmpId == "NV003").State);
+        Assert.Equal(AccountState.NoEmail, rows.Single(r => r.EmpId == "NV004").State);
+
+        await As("NV001").IssueActivationCodeAsync("NV003");
+        Assert.Equal(AccountState.Pending, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == "NV003").State);
+        _time.Advance(TimeSpan.FromDays(8));
+        Assert.Equal(AccountState.Expired, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == "NV003").State);
+    }
+
+    [Fact]
+    public async Task Lock_blocks_sign_in_until_unlocked_and_is_logged()
+    {
+        var admin = As("NV001");
+        await admin.LockAsync("NV002");
+        Assert.Equal(LoginCheck.Disabled, await As("NV001").CheckAsync("nv002@demo.local"));
+        Assert.Equal(AccountState.Disabled, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == "NV002").State);
+        Assert.Equal("Tài khoản đã bị Admin khoá. Liên hệ Admin.", await As("NV001").ActivateAsync("nv002@demo.local", "000000", "abc12345", "abc12345"));
+
+        await As("NV001").UnlockAsync("NV002");
+        Assert.Equal(LoginCheck.Ok, await As("NV001").CheckAsync("nv002@demo.local"));
+
+        await using var db = Db();
+        var hist = await db.EmployeeHistory.Where(h => h.EmployeeId == "NV002" && h.Action == "account").OrderBy(h => h.At).ToListAsync();
+        Assert.Equal(2, hist.Count);
+        Assert.Contains("Đã khoá", hist[0].Changes);
+        Assert.All(hist, h => Assert.Equal("NV001", h.ByEmp));
+    }
+
+    [Fact]
+    public async Task Only_admin_manages_accounts_and_admin_cannot_lock_self()
+    {
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => As("NV002").AccountsAsync());
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => As("NV002").LockAsync("NV001"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV001").LockAsync("NV001"));
+    }
+
+    [Fact]
+    public async Task Last_login_is_recorded()
+    {
+        await As("NV001").RecordLoginAsync("NV002@demo.local");
+        var row = (await As("NV001").AccountsAsync()).Single(r => r.EmpId == "NV002");
+        Assert.Equal(_time.GetUtcNow(), row.LastLogin);
+    }
+}

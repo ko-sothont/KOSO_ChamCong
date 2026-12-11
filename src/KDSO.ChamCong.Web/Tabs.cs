@@ -20,6 +20,8 @@ public static class Tabs
             (new("du-an", "Dự án", "/du-an"), true),
             (new("to-chuc", "Tổ chức", "/to-chuc"), a.Full()),
             (new("nhan-vien", "Nhân viên", "/nhan-vien"), a.IsAdmin()),
+            // Not in the reference: login accounts of employees (state, codes, lock).
+            (new("tai-khoan", "Tài khoản", "/tai-khoan"), a.IsAdmin()),
             (new("cai-dat", "Cài đặt", "/cai-dat"), a.IsAdmin()),
             // Not in the reference: read-only database viewer for Admin.
             (new("du-lieu", "Dữ liệu", "/du-lieu"), a.IsAdmin()),

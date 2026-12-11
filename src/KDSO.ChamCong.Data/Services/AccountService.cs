@@ -1,16 +1,45 @@
 using System.Security.Cryptography;
+using System.Text.Json;
+using KDSO.ChamCong.Core.Entities;
 using System.Text;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace KDSO.ChamCong.Data.Services;
 
-public enum LoginCheck { Ok, NotActivated, Left, Unknown }
+public enum LoginCheck { Ok, NotActivated, Left, Unknown, Disabled }
+
+/// <summary>State of an employee's login account (tab Tài khoản).</summary>
+public enum AccountState { Active, Pending, Expired, NoCode, Disabled, TempLocked, Left, NoEmail }
+
+public sealed record AccountRow(
+    string EmpId, string Name, string? Email, string? JobTitle, AccountState State,
+    DateTimeOffset? CodeExpires, DateTimeOffset? LastLogin, DateTimeOffset? LockedUntil, int FailedCount,
+    bool IsOwner, bool IsAdmin, bool Paused);
 
 /// <summary>Account activation with Admin-issued 6-digit codes (7 days), reset, and login pre-checks.</summary>
 public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, AccessService access, TimeProvider time)
 {
     public static readonly TimeSpan CodeLife = TimeSpan.FromDays(7);
+
+    /// <summary>Lockout end used when Admin locks an account (temporary lockouts after wrong passwords are minutes).</summary>
+    public static readonly DateTimeOffset DisabledUntil = new(9999, 12, 31, 0, 0, 0, TimeSpan.Zero);
+
+    private static readonly JsonSerializerOptions Json = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private static bool IsDisabled(AppUser u) => u.LockoutEnd >= DisabledUntil.AddYears(-1);
+
+    public static string StateText(AccountState s) => s switch
+    {
+        AccountState.Active => "Đang dùng",
+        AccountState.Pending => "Chờ kích hoạt",
+        AccountState.Expired => "Mã hết hạn",
+        AccountState.NoCode => "Chưa cấp mã",
+        AccountState.Disabled => "Đã khoá",
+        AccountState.TempLocked => "Tạm khoá do nhập sai",
+        AccountState.Left => "Đã nghỉ việc",
+        _ => "Chưa có email",
+    };
 
     private static string Hash(Guid userId, string code) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(userId + ":" + code.Trim())));
@@ -43,7 +72,10 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         var e = await db.Employees.AsNoTracking().Include(x => x.Exit).FirstAsync(x => x.Id == employeeId);
         if (string.IsNullOrEmpty(e.Email)) throw new InvalidOperationException("Nhân viên chưa có email");
         if (e.Exit != null && e.Exit.LastDay < access.Clock.Today) throw new InvalidOperationException("Nhân viên đã nghỉ việc");
-        return await IssueForEmailAsync(e.Email);
+        var before = await StateOfAsync(e.Email);
+        var code = await IssueForEmailAsync(e.Email);
+        await LogAsync(employeeId, before, "Cấp mã kích hoạt mới");
+        return code;
     }
 
     /// <summary>Admin resets the password: account goes back to "not activated" with a new code.</summary>
@@ -53,10 +85,13 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
         var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == employeeId);
         if (string.IsNullOrEmpty(e.Email)) throw new InvalidOperationException("Nhân viên chưa có email");
+        var before = await StateOfAsync(e.Email);
         var u = await users.FindByEmailAsync(e.Email);
         if (u != null && await users.HasPasswordAsync(u)) await users.RemovePasswordAsync(u);
         if (u != null) await users.UpdateSecurityStampAsync(u);
-        return await IssueForEmailAsync(e.Email);
+        var code = await IssueForEmailAsync(e.Email);
+        await LogAsync(employeeId, before, "Đặt lại mật khẩu, chờ kích hoạt");
+        return code;
     }
 
     /// <summary>Owner bootstrap: code for an owner email that has no password yet (logged by the host at startup).</summary>
@@ -76,6 +111,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         if (e == null && !isOwner) return LoginCheck.Unknown;
         if (e?.Exit != null && e.Exit.LastDay < today && !isOwner) return LoginCheck.Left;
         var u = await users.FindByEmailAsync(email);
+        if (u != null && IsDisabled(u) && !isOwner) return LoginCheck.Disabled;
         if (u == null || !await users.HasPasswordAsync(u)) return LoginCheck.NotActivated;
         return LoginCheck.Ok;
     }
@@ -86,6 +122,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         var check = await CheckAsync(email);
         if (check == LoginCheck.Unknown) return "Email này chưa được Admin thêm vào danh sách nhân viên";
         if (check == LoginCheck.Left) return "Tài khoản đã nghỉ việc, không thể đăng nhập.";
+        if (check == LoginCheck.Disabled) return "Tài khoản đã bị Admin khoá. Liên hệ Admin.";
         if (check == LoginCheck.Ok) return "Tài khoản đã kích hoạt. Hãy đăng nhập.";
         var u = await users.FindByEmailAsync(email.Trim().ToLowerInvariant());
         if (u?.ActivationCodeHash == null || u.ActivationCodeHash != Hash(u.Id, code)) return "Mã kích hoạt không đúng";
@@ -98,17 +135,105 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         return null;
     }
 
-    public async Task<IReadOnlyDictionary<string, string>> AccountStatesAsync()
+    /// <summary>Remembers the last successful sign in (shown in tab Tài khoản).</summary>
+    public async Task RecordLoginAsync(string email)
+    {
+        var u = await users.FindByEmailAsync(email.Trim().ToLowerInvariant());
+        if (u == null) return;
+        u.LastLoginAt = time.GetUtcNow();
+        await users.UpdateAsync(u);
+    }
+
+    /// <summary>Every employee with the state of their login account. Admin only.</summary>
+    public async Task<IReadOnlyList<AccountRow>> AccountsAsync()
     {
         await access.LoadAsync();
-        access.Demand(access.IsAdmin());
-        var res = new Dictionary<string, string>();
-        var list = await db.Users.AsNoTracking().Select(u => new { u.Email, Has = u.PasswordHash != null, u.ActivationExpires }).ToListAsync();
-        foreach (var e in access.Employees.Values)
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
+        var now = time.GetUtcNow();
+        var today = access.Clock.Today;
+        var accounts = await db.Users.AsNoTracking().ToListAsync();
+        var byEmail = accounts.Where(u => u.Email != null).GroupBy(u => u.Email!.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
+        var owners = (await db.Owners.AsNoTracking().Select(o => o.Email).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return access.Employees.Values.OrderBy(e => e.Sort).ThenBy(e => e.Id).Select(e =>
         {
-            var u = list.FirstOrDefault(x => x.Email == e.Email);
-            res[e.Id] = u == null ? "Chưa cấp mã" : u.Has ? "Đã kích hoạt" : u.ActivationExpires < time.GetUtcNow() ? "Mã hết hạn" : "Chờ kích hoạt";
-        }
-        return res;
+            var u = e.Email == null ? null : byEmail.GetValueOrDefault(e.Email.ToLowerInvariant());
+            var left = access.IsLeft(e.Id, today);
+            var state = string.IsNullOrEmpty(e.Email) ? AccountState.NoEmail
+                : left ? AccountState.Left
+                : u == null ? AccountState.NoCode
+                : IsDisabled(u) ? AccountState.Disabled
+                : u.LockoutEnd > now ? AccountState.TempLocked
+                : u.PasswordHash != null ? AccountState.Active
+                : u.ActivationCodeHash == null ? AccountState.NoCode
+                : u.ActivationExpires < now ? AccountState.Expired
+                : AccountState.Pending;
+            return new AccountRow(e.Id, e.Name, e.Email, e.JobTitle, state,
+                u?.PasswordHash == null ? u?.ActivationExpires : null, u?.LastLoginAt,
+                u?.LockoutEnd > now ? u.LockoutEnd : null, u?.AccessFailedCount ?? 0,
+                e.Email != null && owners.Contains(e.Email), e.IsAdmin, access.PauseOn(e.Id, today) != null);
+        }).ToList();
     }
+
+    /// <summary>Admin locks the account: sign in refused and open sessions end on their next request.</summary>
+    public async Task LockAsync(string employeeId)
+    {
+        var (e, u) = await TargetAsync(employeeId);
+        if (u == null) throw new InvalidOperationException("Nhân viên chưa có tài khoản để khoá");
+        if (e.Id == access.MeEmp()) throw new InvalidOperationException("Không tự khoá tài khoản của mình được");
+        if (await db.Owners.AnyAsync(o => o.Email == e.Email!.ToLower()) && !access.IsOwner())
+            throw new UnauthorizedAccessException("Chỉ Admin cao nhất mới khoá được tài khoản Admin cao nhất");
+        if (IsDisabled(u)) return;
+        var before = await StateOfAsync(e.Email!);
+        await users.SetLockoutEnabledAsync(u, true);
+        await users.SetLockoutEndDateAsync(u, DisabledUntil);
+        await users.UpdateSecurityStampAsync(u);
+        await LogAsync(e.Id, before, StateText(AccountState.Disabled));
+    }
+
+    /// <summary>Admin unlocks: clears both Admin locks and temporary lockouts after wrong passwords.</summary>
+    public async Task UnlockAsync(string employeeId)
+    {
+        var (e, u) = await TargetAsync(employeeId);
+        if (u == null) return;
+        var before = await StateOfAsync(e.Email!);
+        await users.SetLockoutEndDateAsync(u, null);
+        await users.ResetAccessFailedCountAsync(u);
+        await LogAsync(e.Id, before, (await StateOfAsync(e.Email!)));
+    }
+
+    private async Task<(Employee E, AppUser? U)> TargetAsync(string employeeId)
+    {
+        await access.LoadAsync();
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
+        var e = await db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Id == employeeId)
+                ?? throw new InvalidOperationException("Không tìm thấy nhân viên");
+        if (string.IsNullOrEmpty(e.Email)) throw new InvalidOperationException("Nhân viên chưa có email");
+        return (e, await users.FindByEmailAsync(e.Email));
+    }
+
+    private async Task<string> StateOfAsync(string email)
+    {
+        var u = await users.FindByEmailAsync(email.Trim().ToLowerInvariant());
+        var now = time.GetUtcNow();
+        return StateText(u == null ? AccountState.NoCode
+            : IsDisabled(u) ? AccountState.Disabled
+            : u.LockoutEnd > now ? AccountState.TempLocked
+            : u.PasswordHash != null ? AccountState.Active
+            : u.ActivationCodeHash == null ? AccountState.NoCode
+            : u.ActivationExpires < now ? AccountState.Expired
+            : AccountState.Pending);
+    }
+
+    private async Task LogAsync(string employeeId, string before, string after)
+    {
+        db.EmployeeHistory.Add(new EmployeeHistory
+        {
+            Id = Guid.NewGuid(), EmployeeId = employeeId, At = time.GetUtcNow(), ByEmp = access.MeEmp(), Action = "account",
+            Changes = JsonSerializer.Serialize(new[] { new[] { "Tài khoản", before, after } }, Json),
+        });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task<IReadOnlyDictionary<string, string>> AccountStatesAsync() =>
+        (await AccountsAsync()).ToDictionary(r => r.EmpId, r => StateText(r.State));
 }

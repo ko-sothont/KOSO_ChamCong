@@ -1,0 +1,182 @@
+@page "/tai-khoan"
+@attribute [Authorize]
+@inherits PageBase
+@inject AccountService Accounts
+
+<PageTitle>Tài khoản · Chấm công</PageTitle>
+
+<section class="band" id="tai-khoan"><div class="wrap">
+@if (!Loaded) { }
+else if (!Access.IsAdmin())
+{
+    <p class="sub">Bạn không có quyền thực hiện thao tác này</p>
+}
+else
+{
+    <h2>Tài khoản</h2>
+    <p class="sub">Tài khoản đăng nhập của từng nhân viên. Nhân viên mới hoặc vừa đặt lại mật khẩu cần <b>mã kích hoạt</b> (6 số, hiệu lực 7 ngày) để tự đặt mật khẩu ở trang <b>/kich-hoat</b>. Khoá tài khoản thì người đó bị đăng xuất ngay và không đăng nhập được cho đến khi mở khoá; dữ liệu chấm công vẫn giữ nguyên. Mọi thao tác được ghi vào lịch sử nhân viên.</p>
+
+    <div class="acchips">
+        @foreach (var (st, n) in Counts())
+        {
+            <button type="button" class="@(_filter == st ? "on" : "")" aria-pressed="@(_filter == st)" @onclick="() => _filter = _filter == st ? null : st">
+                <span class="ast @Css(st)">@AccountService.StateText(st)</span> <b>@n</b>
+            </button>
+        }
+        <span class="sp"></span>
+        <label class="acsearch"><span class="vh">Tìm nhân viên</span><input type="search" placeholder="Tìm tên, mã, email…" @bind="_q" @bind:event="oninput" /></label>
+    </div>
+
+    @if (_code != null)
+    {
+        <div class="okmsg" role="status" style="margin:10px 0">
+            Mã kích hoạt cho <b>@_codeFor</b> (hiệu lực 7 ngày, chỉ hiện một lần):<div class="code6">@_code</div>
+            Gửi mã này cho nhân viên. Nhân viên vào trang <b>/kich-hoat</b>, nhập email, mã và tự đặt mật khẩu.
+            <div class="btns" style="justify-content:flex-start"><button type="button" class="ghost" @onclick="() => _code = null">Đã gửi, ẩn mã</button></div>
+        </div>
+    }
+
+    <div class="scroll"><table class="acct">
+        <thead><tr><th>Nhân viên</th><th>Email đăng nhập</th><th>Trạng thái</th><th>Đăng nhập lần cuối</th><th>Thao tác</th></tr></thead>
+        <tbody>
+            @{ var rows = Shown(); }
+            @if (rows.Count == 0) { <tr><td colspan="5" class="sub">Không có tài khoản nào khớp.</td></tr> }
+            @foreach (var r in rows)
+            {
+                <tr>
+                    <td>
+                        <b>@r.Name</b> <span class="sub" style="margin:0">@r.EmpId</span>
+                        @if (r.IsOwner) { <span class="kbadge">Admin cao nhất</span> } else if (r.IsAdmin) { <span class="kbadge">Admin</span> }
+                        @if (r.Paused) { <span class="kbadge">Tạm nghỉ</span> }
+                        @if (!string.IsNullOrEmpty(r.JobTitle)) { <div class="sub" style="margin:0;font-size:12.5px">@r.JobTitle</div> }
+                    </td>
+                    <td>@(r.Email ?? "—")</td>
+                    <td>
+                        <span class="ast @Css(r.State)">@AccountService.StateText(r.State)</span>
+                        @if (r.State is AccountState.Pending && r.CodeExpires is { } x) { <div class="sub" style="margin:2px 0 0;font-size:12.5px">mã hết hạn @When(x)</div> }
+                        @if (r.State is AccountState.TempLocked && r.LockedUntil is { } l) { <div class="sub" style="margin:2px 0 0;font-size:12.5px">đến @When(l), sai @r.FailedCount lần</div> }
+                    </td>
+                    <td>@(r.LastLogin is { } t ? When(t) : "Chưa đăng nhập")</td>
+                    <td class="acts">
+                        @switch (r.State)
+                        {
+                            case AccountState.NoEmail:
+                                <a class="ghostlink" href="/nhan-vien">Nhập email ở tab Nhân viên</a>
+                                break;
+                            case AccountState.Left:
+                                <span class="sub" style="margin:0">Không đăng nhập được</span>
+                                break;
+                            case AccountState.NoCode or AccountState.Pending or AccountState.Expired:
+                                <button type="button" @onclick="() => Issue(r)">@(r.State == AccountState.NoCode ? "Cấp mã kích hoạt" : "Cấp mã mới")</button>
+                                break;
+                            case AccountState.Active:
+                                <button type="button" class="ghost" @onclick="() => Ask(r, Act.Reset)">Đặt lại mật khẩu</button>
+                                @if (r.EmpId != Access.MeEmp()) { <button type="button" class="ghost danger" @onclick="() => Ask(r, Act.Lock)">Khoá</button> }
+                                break;
+                            case AccountState.Disabled or AccountState.TempLocked:
+                                <button type="button" @onclick="() => Unlock(r)">Mở khoá</button>
+                                break;
+                        }
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table></div>
+}
+</div></section>
+
+<dialog id="acdlg"><form class="lf" @onsubmit="Confirm" @onsubmit:preventDefault>
+    @if (_target != null)
+    {
+        @if (_act == Act.Lock)
+        {
+            <h3>Khoá tài khoản?</h3>
+            <p><b>@_target.Name</b> (@_target.Email) bị đăng xuất ngay và không đăng nhập được cho đến khi Admin mở khoá. Dữ liệu chấm công, đơn từ vẫn giữ nguyên.</p>
+        }
+        else
+        {
+            <h3>Đặt lại mật khẩu?</h3>
+            <p>Mật khẩu hiện tại của <b>@_target.Name</b> (@_target.Email) bị xoá, người đó bị đăng xuất. Web tạo <b>mã kích hoạt mới</b> để anh/chị gửi cho nhân viên tự đặt mật khẩu mới.</p>
+        }
+    }
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("acdlg")'>Đóng</button><button class="@(_act == Act.Lock ? "danger" : "")">@(_act == Act.Lock ? "Khoá" : "Đặt lại")</button></div>
+</form></dialog>
+
+@code {
+    private enum Act { Lock, Reset }
+
+    private static readonly AccountState[] Order =
+        [AccountState.Active, AccountState.Pending, AccountState.Expired, AccountState.NoCode, AccountState.TempLocked, AccountState.Disabled, AccountState.NoEmail, AccountState.Left];
+
+    private IReadOnlyList<AccountRow> _rows = [];
+    private AccountState? _filter;
+    private string _q = "";
+    private string? _code, _codeFor;
+    private AccountRow? _target;
+    private Act _act;
+
+    protected override string[] WatchTables => ["employees"];
+
+    protected override async Task ReloadAsync() => _rows = await Accounts.AccountsAsync();
+
+    private IEnumerable<(AccountState, int)> Counts() =>
+        Order.Select(s => (s, _rows.Count(r => r.State == s))).Where(x => x.Item2 > 0 || x.s == _filter);
+
+    private List<AccountRow> Shown()
+    {
+        var q = _q.Trim();
+        return _rows.Where(r => _filter == null || r.State == _filter)
+            .Where(r => q == "" || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || r.EmpId.Contains(q, StringComparison.OrdinalIgnoreCase)
+                        || (r.Email ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
+            .ToList();
+    }
+
+    private static string Css(AccountState s) => s switch
+    {
+        AccountState.Active => "ok",
+        AccountState.Pending => "wait",
+        AccountState.Expired or AccountState.NoCode => "warn",
+        AccountState.Disabled or AccountState.TempLocked => "bad",
+        _ => "off",
+    };
+
+    private static string When(DateTimeOffset t) => t.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm dd/MM/yyyy");
+
+    private async Task Issue(AccountRow r)
+    {
+        string? code = null;
+        if (await Run(async () => code = await Accounts.IssueActivationCodeAsync(r.EmpId), "Đã cấp mã kích hoạt"))
+        {
+            _code = code;
+            _codeFor = $"{r.Name} ({r.Email})";
+        }
+    }
+
+    private Task Unlock(AccountRow r) => Run(() => Accounts.UnlockAsync(r.EmpId), "Đã mở khoá tài khoản " + r.Name);
+
+    private async Task Ask(AccountRow r, Act act)
+    {
+        Error = null;
+        _target = r;
+        _act = act;
+        await ShowDialog("acdlg");
+    }
+
+    private async Task Confirm()
+    {
+        var r = _target!;
+        if (_act == Act.Lock)
+        {
+            if (await Run(() => Accounts.LockAsync(r.EmpId), "Đã khoá tài khoản " + r.Name)) await CloseDialog("acdlg");
+            return;
+        }
+        string? code = null;
+        if (await Run(async () => code = await Accounts.ResetAsync(r.EmpId), "Đã đặt lại mật khẩu, tài khoản chờ kích hoạt lại"))
+        {
+            _code = code;
+            _codeFor = $"{r.Name} ({r.Email})";
+            await CloseDialog("acdlg");
+        }
+    }
+}
