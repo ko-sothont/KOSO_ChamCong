@@ -63,11 +63,12 @@ public sealed class OtSubmitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Today_needs_check_out_and_window_cannot_pass_check_out()
+    public async Task Before_check_out_OT_must_be_outside_office_hours_and_window_cannot_pass_check_out()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            As("NV003").SubmitAsync("NV003", Today, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án"));
-        Assert.Contains("chấm ra", ex.Message);
+            As("NV003").SubmitAsync("NV003", Today, T("17:00"), T("19:30"), null, null, "Kịp tiến độ dự án"));
+        Assert.Contains("ngoài giờ hành chính", ex.Message);
+        await As("NV003").SubmitAsync("NV003", Today, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
 
         ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
             As("NV003").SubmitAsync("NV003", Yesterday, T("17:30"), T("21:00"), null, null, "Kịp tiến độ dự án"));

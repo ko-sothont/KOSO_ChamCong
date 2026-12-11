@@ -158,7 +158,7 @@
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("cadlg")'>Huỷ</button><button>Lưu điều chỉnh</button></div></form></dialog>
 
 <dialog id="odlg"><form class="lf" @onsubmit="Send" @onsubmit:preventDefault><h3>Gửi đơn OT</h3>
-    <span class="sub" style="margin:0">Làm xong rồi gửi: chọn ngày đã làm thêm, giờ OT tự lấy theo giờ chấm ra, anh/chị chỉnh lại nếu cần. Người duyệt xác nhận thì giờ OT mới vào bảng công. Hạn gửi: hết ngày @_reqDay tháng sau · hạn duyệt: hết ngày @_closeDay tháng sau.</span>
+    <span class="sub" style="margin:0">Chọn ngày làm thêm, giờ OT tự lấy theo giờ chấm ra, anh/chị chỉnh lại nếu cần. Chưa chấm ra thì giờ OT phải ngoài giờ hành chính. Người duyệt xác nhận thì giờ OT mới vào bảng công. Hạn gửi: hết ngày @_reqDay tháng sau · hạn duyệt: hết ngày @_closeDay tháng sau.</span>
     <div class="row"><label>Ngày làm thêm<input type="date" @bind="_o.Day" @bind:after="() => Guard(LoadDay)" max="@Access.Clock.Today.ToString("yyyy-MM-dd")" required /></label>
         <label>Dự án<select @bind="_o.Project" @bind:after="() => Guard(LoadApprovers)"><option value="">Nội bộ / không dự án</option>
             @foreach (var p in _projects) { <option value="@p.Id">@p.Id · @p.Name</option> }
@@ -177,7 +177,14 @@
         @if (_dayRec?.Ot is { } old) { <div class="otold">Ngày này đã có đơn OT @Fmt.Hm(old.FromTime)–@Fmt.Hm(old.ToTime) (@(OtService.StatusNames.GetValueOrDefault(old.Status) ?? old.Status)). Gửi lại sẽ thay đơn cũ và chờ duyệt lại.</div> }
     </div>
     <div class="row"><label>Từ giờ<input type="time" @bind="_o.From" @bind:after="Preview" required /></label><label>Đến giờ<input type="time" @bind="_o.To" @bind:after="Preview" required /></label></div>
-    <div class="otpre">OT được tính: <b class="@(_previewH > 0 ? "" : "zero")">@Fmt.Num(_previewH) giờ</b> <small>(trong khoảng có chấm công, trừ giờ nghỉ trưa, làm tròn xuống 30 phút)</small></div>
+    @if (_dayRec?.CheckIn != null && _dayRec.CheckOut == null)
+    {
+        <div class="otpre">OT dự kiến: <b class="@(_previewH > 0 ? "" : "zero")">@Fmt.Num(_previewH) giờ</b> <small>(chưa chấm ra: giờ OT chính thức tính đến giờ chấm ra, không quá giờ kết thúc trong đơn)</small></div>
+    }
+    else
+    {
+        <div class="otpre">OT được tính: <b class="@(_previewH > 0 ? "" : "zero")">@Fmt.Num(_previewH) giờ</b> <small>(trong khoảng có chấm công, trừ giờ nghỉ trưa, làm tròn xuống 30 phút)</small></div>
+    }
     <div><div style="font-size:14px;color:var(--mute);margin-bottom:6px">Lý do</div><div class="ltypes">
         @foreach (var x in OtService.Reasons)
         {
@@ -306,15 +313,30 @@
 
     private Task Move(int k) => Guard(() => { _month = _month.AddMonths(k); return ReloadAsync(); });
 
-    private Task OpenNew() => Guard(OpenNewCore);
+    private Task OpenNew() => Guard(() => OpenNewCore(null));
 
-    private async Task OpenNewCore()
+    /// <summary>Opened from Chấm công after a late check-out: /tang-ca?ot=yyyy-MM-dd opens the form for that day.</summary>
+    [SupplyParameterFromQuery(Name = "ot")] public string? OtDay { get; set; }
+    private bool _otOpened;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_otOpened || !Loaded || string.IsNullOrEmpty(OtDay) || Access.MeEmp() == null) return;
+        _otOpened = true;
+        if (DateTime.TryParseExact(OtDay, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var d))
+        {
+            await Guard(() => OpenNewCore(d));
+            StateHasChanged();
+        }
+    }
+
+    private async Task OpenNewCore(DateTime? day)
     {
         Error = null;
         var ctx = await Att.RuleContextAsync();
         _projects = await Ot.ProjectsAsync();
         _ctx = ctx;
-        _o = new OtForm { Day = ctx.Today };
+        _o = new OtForm { Day = day is { } dd && dd <= ctx.Today ? dd.Date : ctx.Today };
         var me = Access.MeEmp();
         if (me != null && Access.Emp(me)?.DefaultWork is { } w && w.StartsWith("p:") && _projects.Any(p => p.Id == w[2..])) _o.Project = w[2..];
         await LoadApprovers();
@@ -346,6 +368,17 @@
     private void Preview()
     {
         if (_ctx == null || _dayRec == null) { _previewH = 0; return; }
+        if (_dayRec.CheckIn != null && _dayRec.CheckOut == null)
+        {
+            // Not checked out: estimate from the requested window (lunch excluded on a full day, rounded down to 30').
+            int F(TimeSpan t) => (int)t.TotalMinutes;
+            var a0 = F(_o.From.ToTimeSpan()); var b0 = F(_o.To.ToTimeSpan());
+            var m = Math.Max(0, b0 - a0);
+            if (AttendanceRules.Shift(_o.Day, _ctx) is not { Weight: < 1m })
+                m -= Math.Max(0, Math.Min(b0, F(_ctx.Settings.LunchEnd)) - Math.Max(a0, F(_ctx.Settings.LunchStart)));
+            _previewH = m / 30 * 30 / 60m;
+            return;
+        }
         var input = AttendanceService.ToInput(_dayRec);
         input.OtFrom = _o.From.ToTimeSpan();
         input.OtTo = _o.To.ToTimeSpan();

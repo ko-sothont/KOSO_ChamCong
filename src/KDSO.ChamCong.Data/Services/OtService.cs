@@ -70,8 +70,13 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         if (a == null) { a = new Attendance { EmployeeId = empId, WorkDate = day.Date, UpdatedAt = DateTimeOffset.UtcNow }; db.Attendance.Add(a); }
         if (a.CheckIn == null)
             throw new InvalidOperationException("Ngày này chưa có giờ chấm công nên chưa tính được OT. Hãy chấm công hoặc sửa giờ ở Bảng công trước");
-        if (day.Date == ctx.Today && a.CheckOut == null)
-            throw new InvalidOperationException("Hãy chấm ra (Check out) khi làm xong rồi mới gửi đơn OT cho hôm nay");
+        if (a.CheckOut == null && AttendanceRules.Shift(day.Date, ctx) is { } sh)
+        {
+            // Not checked out yet: the OT window must lie outside office hours (no overlap with the shift).
+            var s0 = TimeSpan.FromMinutes(sh.Start); var e0 = TimeSpan.FromMinutes(sh.End);
+            if (from < e0 && to > s0)
+                throw new InvalidOperationException($"Chưa chấm ra thì giờ OT phải ngoài giờ hành chính ({Fmt.Hm(s0)}–{Fmt.Hm(e0)}): bắt đầu từ {Fmt.Hm(e0)} trở đi");
+        }
         if (a.CheckOut is { } outAt && to > outAt)
             throw new InvalidOperationException($"Giờ kết thúc OT không được sau giờ chấm ra ({Fmt.Hm(outAt)})");
         // A request already decided can be filed again (e.g. worked longer than first declared): it waits for approval again.

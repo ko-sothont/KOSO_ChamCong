@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @inherits PageBase
 @inject AttendanceService Att
+@inject NavigationManager Nav
 
 <PageTitle>Chấm công</PageTitle>
 
@@ -75,6 +76,10 @@
     }
 </div></section>
 
+<dialog id="otask" aria-labelledby="otask-h"><div class="lf"><h3 id="otask-h">Gửi đơn OT?</h3>
+    <p style="margin:0">@_otAsk</p>
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("otask")'>Không</button><button type="button" @onclick="GoOt">Có, gửi đơn OT</button></div>
+</div></dialog>
 <dialog id="pxdlg"><form class="lf" @onsubmit="SaveProxy" @onsubmit:preventDefault><h3>Chấm công hộ</h3>
     <span class="sub" style="margin:0">Ghi giờ vào, giờ ra thay cho nhân viên. Mỗi lần chấm hộ được lưu lại lý do, người chấm và báo cho nhân viên.</span>
     <label>Nhân viên<select @bind="_px.Emp" required>
@@ -159,6 +164,35 @@
         string? msg = null;
         await Run(async () => msg = await Att.PunchAsync());
         if (msg != null) Toaster?.Show(msg);
+        if (msg != null && msg.StartsWith("Ra ca")) await AskOt();
+    }
+
+    private string _otAsk = "";
+
+    /// <summary>After check-out: past shift end by at least the OT minimum (default 30') → offer to file đơn OT.</summary>
+    private async Task AskOt()
+    {
+        var me = Access.MeEmp();
+        if (me == null || _ctx == null) return;
+        var day = Access.Clock.Today;
+        var rec = await Att.GetDayAsync(me, day);
+        if (rec?.CheckOut is not { } outAt || rec.CheckIn is not { } inAt) return;
+        if (rec.Ot is { } o && o.ToTime >= outAt) return; // already filed up to the check-out
+        var sh = AttendanceRules.Shift(day, _ctx);
+        var from = sh != null ? TimeSpan.FromMinutes(sh.End) : inAt;
+        var extra = (int)(outAt - from).TotalMinutes;
+        if (extra < Math.Max(30, _otMin)) return;
+        _otAsk = sh != null
+            ? $"Bạn ra ca lúc {Fmt.Hm(outAt)}, quá giờ hết ca {Fmt.Hm(from)} là {extra / 60}h{extra % 60:00}. Bạn có muốn gửi đơn OT cho phần giờ làm thêm này không?"
+            : $"Hôm nay là ngày nghỉ, bạn đã làm từ {Fmt.Hm(inAt)} đến {Fmt.Hm(outAt)}. Bạn có muốn gửi đơn OT không?";
+        StateHasChanged();
+        await ShowDialog("otask");
+    }
+
+    private async Task GoOt()
+    {
+        await CloseDialog("otask");
+        Nav.NavigateTo("/tang-ca?ot=" + Access.Clock.Today.ToString("yyyy-MM-dd"));
     }
 
     private async Task OpenProxy()
