@@ -117,7 +117,8 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         await access.LoadAsync();
         db.ChangeTracker.Clear();
         var me = access.MeEmp();
-        access.Demand(access.IsAdmin() || access.Manages(empId), "Chỉ Admin hoặc quản lý mới chấm công hộ được");
+        // DECISIONS 31: only the Admin changes another employee's hours (managers no longer can).
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới chấm công hộ được");
         access.Demand(empId != me, "Không chấm công hộ cho chính mình");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do chấm công hộ");
         if (day.Date > access.Clock.Today) throw new InvalidOperationException("Không chấm công cho ngày tương lai");
@@ -140,7 +141,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         db.ChangeTracker.Clear();
         var me = access.MeEmp();
         var self = empId == me;
-        access.Demand(self || access.IsAdmin() || access.Manages(empId));
+        access.Demand(self || access.IsAdmin(), "Bạn chỉ sửa được giờ của chính mình. Sửa giờ nhân viên khác do Admin làm");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do sửa giờ");
         if (day.Date > access.Clock.Today) throw new InvalidOperationException("Không sửa giờ cho ngày tương lai");
         if (self && !access.IsAdmin() && await access.MonthLockedAsync(empId, day))

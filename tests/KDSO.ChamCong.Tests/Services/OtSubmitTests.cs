@@ -54,6 +54,21 @@ public sealed class OtSubmitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Only_admin_changes_another_employees_hours()
+    {
+        AttendanceService Att(string emp)
+        {
+            var access = new AccessService(Db(), new User(emp.ToLowerInvariant() + "@t.local"), new VnClock(_time));
+            return new AttendanceService(Db(), access, new ChangeNotifier());
+        }
+        // NV002 manages NV003 but may no longer edit or punch for them.
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Att("NV002").EditAsync("NV003", Yesterday, T("08:00"), T("17:30"), "sửa"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Att("NV002").ProxyAsync("NV003", Yesterday, T("08:00"), T("17:30"), "hộ"));
+        await Att("NV003").EditAsync("NV003", Yesterday, T("08:00"), T("20:30"), "tự sửa");
+        await Att("NV001").EditAsync("NV003", Yesterday, T("08:00"), T("20:30"), "Admin sửa");
+    }
+
+    [Fact]
     public async Task Only_the_employee_files_their_own_OT()
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>

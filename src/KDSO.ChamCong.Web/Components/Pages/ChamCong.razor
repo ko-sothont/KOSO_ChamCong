@@ -140,8 +140,8 @@
         _kLate = all.Count(x => x.Calc?.Late > 0 || x.Calc?.LateRaw > 0);
         _kP = all.Count(x => !string.IsNullOrEmpty(x.Rec?.Status) && x.Rec!.CheckIn == null);
         _kNot = hasShift ? all.Count(x => x.Rec == null || (x.Rec.CheckIn == null && string.IsNullOrEmpty(x.Rec.Status))) : 0;
-        _canProxy = Access.IsAdmin() || Access.ManagesAnyone();
-        _proxyEmps = Access.VisibleEmployees().Where(e => e.Id != _me && !Access.IsLeft(e.Id) && (Access.IsAdmin() || Access.Manages(e.Id))).ToList();
+        _canProxy = Access.IsAdmin();
+        _proxyEmps = Access.VisibleEmployees().Where(e => e.Id != _me && !Access.IsLeft(e.Id) && Access.IsAdmin()).ToList();
     }
 
     private static string CardState(Attendance? r, DayResult? c) =>

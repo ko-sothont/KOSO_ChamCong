@@ -9,7 +9,7 @@
 
 <section class="band"><div class="wrap">
     <PageHead Icon="table" Title="Bảng công tháng" />
-    <p class="sub">Công chuẩn tháng: @Fmt.Num(_grid?.StdDays ?? 0). Bấm vào một ô để sửa giờ vào, giờ ra.</p>
+    <p class="sub">Công chuẩn tháng: @Fmt.Num(_grid?.StdDays ?? 0). @(Access.IsAdmin() ? "Bấm vào một ô để sửa giờ vào, giờ ra." : "Bấm vào ô của chính bạn để sửa giờ vào, giờ ra. Sửa giờ của nhân viên khác do Admin làm.")</p>
     <div class="mhead">
         <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>
         <span class="sp"></span>
@@ -247,7 +247,7 @@
     private async Task OpenEdit(GridRow row, DayCell cell)
     {
         var me = Access.MeEmp();
-        if (row.Emp.Id != me && !Access.IsAdmin() && !Access.Manages(row.Emp.Id)) return;
+        if (row.Emp.Id != me && !Access.IsAdmin()) return;
         if (cell.Day > Access.Clock.Today) { Toaster?.Show("Không sửa giờ cho ngày tương lai"); return; }
         Error = null;
         _ed = new EditForm
