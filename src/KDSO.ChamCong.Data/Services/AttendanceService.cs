@@ -268,7 +268,8 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
                     if (rec.CheckIn != null) tip.Add($"{Fmt.Hm(rec.CheckIn)}{(rec.CheckOut != null ? "–" + Fmt.Hm(rec.CheckOut) : "")}");
                     if (MonthCloseService.ParseStaffEdit(rec.StaffEdit) is { } se)
                         tip.Add($"Nhân viên sửa khi được mở lại ({se.Ft}), trước đó: {se.From} — chờ Admin kiểm tra");
-                    if (c?.Neg > 0) tip.Add($"Giờ âm −{Fmt.Num(c.Neg)} giờ ({ctx.LeaveTypeOf(rec.Status)?.Name}{(rec.LeavePart == "am" ? ", buổi sáng" : rec.LeavePart == "pm" ? ", buổi chiều" : "")})");
+                    if (c?.Neg > 0 && string.IsNullOrEmpty(rec.Status)) tip.Add($"Giờ âm −{Fmt.Num(c.Neg)} giờ (về sớm, thiếu giờ so với ca)");
+                    else if (c?.Neg > 0) tip.Add($"Giờ âm −{Fmt.Num(c.Neg)} giờ ({ctx.LeaveTypeOf(rec.Status)?.Name}{(rec.LeavePart == "am" ? ", buổi sáng" : rec.LeavePart == "pm" ? ", buổi chiều" : "")})");
                     if (c?.Mk > 0) tip.Add($"Vào muộn {c.LateRaw} phút, đã làm bù {c.Mk} phút sau giờ ra");
                     var wk = AttendanceRules.WeekText(c, ctx); if (wk != "") tip.Add(wk);
                     var ov = AttendanceRules.OverText(c, ctx); if (ov != "") tip.Add(ov);
