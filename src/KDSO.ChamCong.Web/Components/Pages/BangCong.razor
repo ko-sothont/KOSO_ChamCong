@@ -57,8 +57,8 @@
                 {
                     <th class="@((AttendanceRules.Shift(d, _grid.Ctx) == null ? "off" : "") + (d == today ? " now" : ""))"><b>@d.Day</b>@Fmt.Wd[(int)d.DayOfWeek]</th>
                 }
-                <th>Công làm</th><th>Hưởng lương</th><th title="Giờ làm + giờ nghỉ hưởng lương">Giờ công</th><th>Tăng ca</th><th>Muộn</th><th>Phép</th><th>Vắng</th>
-                @if (_grid.AnyNegativeType) { <th>Giờ âm</th> }
+                <th class="sh s1">Công làm</th><th class="sh">Hưởng lương</th><th class="sh" title="Giờ làm + giờ nghỉ hưởng lương">Giờ công</th><th class="sh">Tăng ca</th><th class="sh">Muộn</th><th class="sh">Phép</th><th class="sh">Vắng</th>
+                @if (_grid.AnyNegativeType) { <th class="sh">Giờ âm</th> }
             </tr></thead>
             <tbody>
                 @foreach (var row in _grid.Rows)
@@ -80,14 +80,14 @@
                         {
                             @* Closed month: the frozen numbers (month_close_rows) are the official ones. *@
                             var cv = cr.Row;
-                            <td class="n @Ed(cr, "cong").Cls" title="@Ed(cr, "cong").Tip">@Fmt.Num(cv.Cong)</td><td class="n k @Ed(cr, "paid").Cls" title="@Ed(cr, "paid").Tip">@Fmt.Num(cv.Paid)</td><td class="n @Ed(cr, "hrs").Cls" title="@Ed(cr, "hrs").Tip">@Fmt.Num(cv.Hrs)</td>
+                            <td class="n s1 @Ed(cr, "cong").Cls" title="@Ed(cr, "cong").Tip">@Fmt.Num(cv.Cong)</td><td class="n k @Ed(cr, "paid").Cls" title="@Ed(cr, "paid").Tip">@Fmt.Num(cv.Paid)</td><td class="n @Ed(cr, "hrs").Cls" title="@Ed(cr, "hrs").Tip">@Fmt.Num(cv.Hrs)</td>
                             <td class="n @Ed(cr, "otAll").Cls" title="@Ed(cr, "otAll").Tip">@Fmt.Num(cv.OtAll)@if (cv.OtWait > 0) {<small style="color:var(--amber)"> +@Fmt.Num(cv.OtWait)</small>}</td>
                             <td class="n @Ed(cr, "late").Cls" title="@Ed(cr, "late").Tip">@Fmt.Num(cv.Late)</td><td class="n">@Fmt.Num(cv.P)</td><td class="n @Ed(cr, "v").Cls" title="@Ed(cr, "v").Tip">@Fmt.Num(cv.V)</td>
                             @if (_grid.AnyNegativeType) { <td class="n @Ed(cr, "neg").Cls" title="@Ed(cr, "neg").Tip" style="color:#7b3fb0">@(cv.Neg != 0 ? "−" + Fmt.Num(cv.Neg) : "")</td> }
                         }
                         else
                         {
-                        <td class="n">@Fmt.Num(s.Cong)</td><td class="n k">@Fmt.Num(s.Paid)</td><td class="n">@Fmt.Num(s.Hrs)</td>
+                        <td class="n s1">@Fmt.Num(s.Cong)</td><td class="n k">@Fmt.Num(s.Paid)</td><td class="n">@Fmt.Num(s.Hrs)</td>
                         <td class="n">@Fmt.Num(s.OtAll)@if (s.OtWait > 0) {<small style="color:var(--amber)"> +@Fmt.Num(s.OtWait)</small>}</td>
                         <td class="n">@s.Late</td><td class="n">@Fmt.Num(s.P)</td><td class="n">@Fmt.Num(s.V)</td>
                         @if (_grid.AnyNegativeType) { <td class="n" style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td> }

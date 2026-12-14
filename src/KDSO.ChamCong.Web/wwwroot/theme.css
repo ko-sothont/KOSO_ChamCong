@@ -146,6 +146,14 @@ button:disabled{opacity:.45;cursor:not-allowed}
 /* Bảng công: rows the user cannot edit */
 .g td.d.ro{cursor:default}
 .g td.d.ro:hover{background-color:transparent}
+/* Bảng công: grid lines both ways, summary columns spaced out */
+.g th,.g td{border-right:1px solid var(--line)}
+.g tr>:last-child{border-right:0}
+.g thead th{border-bottom:2px solid var(--line)}
+.g th.nm{border-right:2px solid var(--line)}
+.g .s1{border-left:3px solid var(--line)}
+.g th.sh{padding:6px 14px;min-width:78px;white-space:nowrap;font-size:12.5px;font-weight:700;color:var(--ink);background:light-dark(#f2f5f9,#172030)}
+.g td.n{text-align:center;padding:0 14px}
 .youb{display:inline-block;margin-left:6px;padding:0 6px;border-radius:99px;font-size:10.5px;font-weight:700;background:var(--blue);color:#fff;vertical-align:middle}
 /* Bảng công: collapsible legend */
 .lgd{margin-bottom:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 14px}
