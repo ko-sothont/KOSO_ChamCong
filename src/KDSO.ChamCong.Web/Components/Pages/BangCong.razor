@@ -36,12 +36,12 @@
                 {
                     var s = row.Summary;
                     var cr = _close?.Rows.GetValueOrDefault(row.Emp.Id);
-                    <tr><th class="nm">@row.Emp.Name @if (row.EmpState != "active") {<span class="esb @row.EmpState">@(row.EmpState == "left" ? "Nghỉ việc" : "Tạm nghỉ")</span>}</th>
+                    <tr><th class="nm">@row.Emp.Name @if (row.Emp.Id == Access.MeEmp()) {<span class="youb">bạn</span>} @if (row.EmpState != "active") {<span class="esb @row.EmpState">@(row.EmpState == "left" ? "Nghỉ việc" : "Tạm nghỉ")</span>}</th>
                         @foreach (var cell in row.Cells)
                         {
                             var c = cell.Result;
-                            var cls = $"d {(c != null ? "c-" + c.Cls : cell.Missing ? "c-miss" : "")}{(cell.AdjClass != "" ? " adj " + cell.AdjClass : "")}{(cell.StaffEdit ? " rse" : "")} {(cell.HasShift ? "" : "off")}{(cell.Day == today ? " now" : "")}";
-                            <td class="@cls" tabindex="0" title="@cell.Tip" @onclick="() => OpenEdit(row, cell)" @onkeydown="e => Key(e, row, cell)">
+                            var cls = $"d {(c != null ? "c-" + c.Cls : cell.Missing ? "c-miss" : "")}{(cell.AdjClass != "" ? " adj " + cell.AdjClass : "")}{(cell.StaffEdit ? " rse" : "")} {(cell.HasShift ? "" : "off")}{(cell.Day == today ? " now" : "")}{(CanEdit(row) ? "" : " ro")}";
+                            <td class="@cls" tabindex="@(CanEdit(row) ? 0 : -1)" title="@cell.Tip" @onclick="() => OpenEdit(row, cell)" @onkeydown="e => Key(e, row, cell)">
                                 @if (c != null) { @CellText.Html(c, cell.Rec == null ? null : AttendanceService.ToInput(cell.Rec), _grid.Ctx) }
                                 else if (cell.Missing) { <text>·</text> }
                                 else if (cell.OffWhy != "" && cell.HasShift) { <span class="offd">–</span> }
@@ -103,8 +103,8 @@
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("rodlg")'>Huỷ</button><button>Mở lại cho sửa</button></div></form></dialog>
 
 <dialog id="eddlg"><form class="lf" @onsubmit="SaveEdit" @onsubmit:preventDefault>
-    <h3>Sửa giờ ngày @Fmt.Dmy(_ed.Day)</h3>
-    <span class="sub" style="margin:0">@_ed.Name · mỗi lần sửa được lưu lại người sửa, giờ cũ → mới và lý do.</span>
+    <h3>@(_ed.Emp == Access.MeEmp() ? "Sửa giờ của bạn" : "Sửa giờ của " + _ed.Name) · ngày @Fmt.Dmy(_ed.Day)</h3>
+    <span class="sub" style="margin:0">Nhân viên: <b>@_ed.Name</b> · mỗi lần sửa được lưu lại người sửa, giờ cũ → mới và lý do.</span>
     <div class="row"><label>Giờ vào<input type="time" @bind="_ed.In" @bind:after="AlUpd" /></label><label>Giờ ra<input type="time" @bind="_ed.Out" @bind:after="AlUpd" /></label></div>
     @if (TimesChanged())
     {
@@ -244,10 +244,12 @@
         if (e.Key is "Enter" or " ") await OpenEdit(row, cell);
     }
 
+    /// <summary>Own row, or any row for the Admin (DECISIONS 31).</summary>
+    private bool CanEdit(GridRow row) => row.Emp.Id == Access.MeEmp() || Access.IsAdmin();
+
     private async Task OpenEdit(GridRow row, DayCell cell)
     {
-        var me = Access.MeEmp();
-        if (row.Emp.Id != me && !Access.IsAdmin()) return;
+        if (!CanEdit(row)) return;
         if (cell.Day > Access.Clock.Today) { Toaster?.Show("Không sửa giờ cho ngày tương lai"); return; }
         Error = null;
         _ed = new EditForm
