@@ -168,6 +168,11 @@ table.tg thead th{background:light-dark(#f2f5f9,#172030);color:var(--ink);font-w
 table.tg th:nth-child(2),table.tg th:nth-child(3),table.tg td:nth-child(2),table.tg td:nth-child(3){text-align:center;width:110px}
 table.tg th:nth-child(4),table.tg td:nth-child(4){width:180px}
 table.tg tbody tr:nth-child(even) td{background:light-dark(#fafbfc,#121a26)}
+/* Timesheet dialog: all figures on one row */
+.tsk{grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);grid-template-columns:none;gap:6px}
+.tsk div{padding:7px 8px;min-width:0}
+.tsk b{font-size:18px}
+.tsk small{font-size:11.5px;line-height:1.25;display:block}
 .youb{display:inline-block;margin-left:6px;padding:0 6px;border-radius:99px;font-size:10.5px;font-weight:700;background:var(--blue);color:#fff;vertical-align:middle}
 /* Bảng công: collapsible legend */
 .lgd{margin-bottom:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 14px}
