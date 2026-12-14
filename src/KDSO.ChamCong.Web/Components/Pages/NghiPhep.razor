@@ -10,7 +10,7 @@
     <PageHead Icon="leave" Title="Nghỉ phép" />
     <p class="sub">Chọn loại nghỉ từ danh mục, xem ngay số ngày còn lại. Đơn được duyệt sẽ tự ghi vào bảng công và báo lên Group Off.</p>
     <div class="lv3">
-        <form class="lcard lf" @onsubmit="Send" @onsubmit:preventDefault><h3>Tạo đơn nghỉ</h3>
+        <form id="lnew" class="lcard lf" @onsubmit="Send" @onsubmit:preventDefault><h3>Tạo đơn nghỉ</h3>
             <label>Người nghỉ<select @bind="_f.EmployeeId" @bind:after="() => Guard(Recalc)" required>
                 @if (_meEmp != null) { <option value="@_meEmp.Id">@_meEmp.Name (bạn)</option> }
                 else { <option value="">— Chọn người nghỉ —</option> }
@@ -145,6 +145,26 @@
         "mine" => _list.Where(l => l.EmployeeId == Access.MeEmp()).ToList(),
         _ => _list.ToList(),
     };
+
+    // Opened from the early check-out prompt on Chấm công: /nghi-phep?dc=yyyy-MM-dd&buoi=pm|full
+    [SupplyParameterFromQuery(Name = "dc")] public string? DcDay { get; set; }
+    [SupplyParameterFromQuery(Name = "buoi")] public string? DcPart { get; set; }
+    private bool _dcOpened;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_dcOpened || !Loaded || string.IsNullOrEmpty(DcDay) || _meEmp == null) return;
+        _dcOpened = true;
+        if (!DateTime.TryParseExact(DcDay, "yyyy-MM-dd", null, System.Globalization.DateTimeStyles.None, out var d)) return;
+        var dc = _types.FirstOrDefault(t => t.Negative);
+        if (dc == null) return;
+        _f.EmployeeId = _meEmp.Id; _f.TypeCode = dc.Code; _f.From = d; _f.To = d;
+        _f.Part = DcPart is "am" or "pm" ? DcPart : "full";
+        _f.Reason = "Về sớm, thiếu giờ so với ca";
+        await Guard(Recalc);
+        StateHasChanged();
+        await JS.InvokeVoidAsync("eval", "document.getElementById(\u0027lnew\u0027)?.scrollIntoView({block:\u0027start\u0027})");
+    }
 
     private Task SetType(string code) => Guard(() => { _f.TypeCode = code; return Recalc(); });
 

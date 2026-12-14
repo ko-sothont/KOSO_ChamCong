@@ -80,6 +80,10 @@
     <p style="margin:0">@_otAsk</p>
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("otask")'>Không</button><button type="button" @onclick="GoOt">Có, gửi đơn OT</button></div>
 </div></dialog>
+<dialog id="offask" aria-labelledby="offask-h"><div class="lf"><h3 id="offask-h">Bạn đang thiếu giờ</h3>
+    <p style="margin:0">@_offAsk</p>
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("offask")'>Không</button><button type="button" @onclick="GoOff">Có, xin nghỉ điều chỉnh</button></div>
+</div></dialog>
 <dialog id="pxdlg"><form class="lf" @onsubmit="SaveProxy" @onsubmit:preventDefault><h3>Chấm công hộ</h3>
     <span class="sub" style="margin:0">Ghi giờ vào, giờ ra thay cho nhân viên. Mỗi lần chấm hộ được lưu lại lý do, người chấm và báo cho nhân viên.</span>
     <label>Nhân viên<select @bind="_px.Emp" required>
@@ -164,7 +168,7 @@
         string? msg = null;
         await Run(async () => msg = await Att.PunchAsync());
         if (msg != null) Toaster?.Show(msg);
-        if (msg != null && msg.StartsWith("Ra ca")) await AskOt();
+        if (msg != null && msg.StartsWith("Ra ca")) { await AskOt(); await AskShort(); }
     }
 
     private string _otAsk = "";
@@ -187,6 +191,33 @@
             : $"Hôm nay là ngày nghỉ, bạn đã làm từ {Fmt.Hm(inAt)} đến {Fmt.Hm(outAt)}. Bạn có muốn gửi đơn OT không?";
         StateHasChanged();
         await ShowDialog("otask");
+    }
+
+    private string _offAsk = "", _offPart = "full";
+
+    /// <summary>DECISIONS 33: check-out before shift end with fewer hours than the shift → offer to file Nghỉ điều chỉnh.</summary>
+    private async Task AskShort()
+    {
+        var me = Access.MeEmp();
+        if (me == null || _ctx == null || !_ctx.LeaveTypes.Values.Any(t => t.Negative && t.Active)) return;
+        var day = Access.Clock.Today;
+        var sh = AttendanceRules.Shift(day, _ctx);
+        var rec = await Att.GetDayAsync(me, day);
+        if (sh == null || rec?.CheckOut is not { } outAt || rec.CheckIn == null || !string.IsNullOrEmpty(rec.Status)) return;
+        if (outAt.TotalMinutes >= sh.End) return;
+        var c = AttendanceRules.Calc(AttendanceService.ToInput(rec), day, _ctx);
+        if (c == null || c.Mins >= sh.Std) return;
+        var miss = sh.Std - c.Mins;
+        _offPart = miss <= sh.Std / 2 ? "pm" : "full";
+        _offAsk = $"Bạn ra ca lúc {Fmt.Hm(outAt)}, trước giờ hết ca {Fmt.Hm(TimeSpan.FromMinutes(sh.End))}. Hôm nay mới làm {Fmt.Num(c.Mins / 60m)}/{Fmt.Num(sh.Std / 60m)} giờ, còn thiếu {Fmt.Num(miss / 60m)} giờ. Bạn có muốn xin nghỉ điều chỉnh (off điều chỉnh) cho phần thiếu không?";
+        StateHasChanged();
+        await ShowDialog("offask");
+    }
+
+    private async Task GoOff()
+    {
+        await CloseDialog("offask");
+        Nav.NavigateTo($"/nghi-phep?dc={Access.Clock.Today:yyyy-MM-dd}&buoi={_offPart}");
     }
 
     private async Task GoOt()
