@@ -154,6 +154,11 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .g .s1{border-left:3px solid var(--line)}
 .g th.sh{padding:6px 14px;min-width:78px;white-space:nowrap;font-size:12.5px;font-weight:700;color:var(--ink);background:light-dark(#f2f5f9,#172030)}
 .g td.n{text-align:center;padding:0 14px}
+/* Bảng công: edit log table, grid lines both ways */
+.adjlog table{width:100%;border-collapse:collapse;border:1px solid var(--line);margin-top:10px;font-size:14px}
+.adjlog th,.adjlog td{border:1px solid var(--line);padding:9px 14px;text-align:left;vertical-align:top}
+.adjlog thead th{background:light-dark(#f2f5f9,#172030);color:var(--ink);font-weight:700;white-space:nowrap;border-bottom:2px solid var(--line)}
+.adjlog tbody tr:nth-child(even) td{background:light-dark(#fafbfc,#121a26)}
 .youb{display:inline-block;margin-left:6px;padding:0 6px;border-radius:99px;font-size:10.5px;font-weight:700;background:var(--blue);color:#fff;vertical-align:middle}
 /* Bảng công: collapsible legend */
 .lgd{margin-bottom:12px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:0 14px}
