@@ -177,16 +177,7 @@ public static class AttendanceRules
         }
         o.Sym = o.Cong == w ? (o.Late > 0 ? "M" : "X") : o.Cong > 0 ? "½" : "–";
         o.Cls = o.Cong == w ? (o.Late > 0 ? "m" : "x") : "h";
-        ShortNeg(o);
         return o;
-    }
-
-    /// <summary>DECISIONS 33: a checked-out work day short of the shift's hours owes the gap as negative hours
-    /// (shift hours − counted hours, e.g. 8 − 5,5 = 2,5). Days with a leave status keep their own rule.</summary>
-    private static void ShortNeg(DayResult o)
-    {
-        if (o.St != "" || o.Base == null) return;
-        o.Neg = Math.Max(0, o.Std - o.Mins) / 60m;
     }
 
     /// <summary>Monday..Sunday week of the day, limited to days in the same month.</summary>
@@ -252,7 +243,6 @@ public static class AttendanceRules
         {
             o.Sym = o.Cong == o.W ? (o.Late > 0 ? "M" : "X") : o.Cong > 0 ? "½" : "–";
             o.Cls = o.Cong == o.W ? (o.Late > 0 ? "m" : "x") : "h";
-            ShortNeg(o);
         }
         return o;
     }
