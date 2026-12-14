@@ -171,4 +171,19 @@ public class CalcTests
         var days = AttendanceRules.LeaveDays(D("2026-12-04"), D("2026-12-07"), "full", Ctx());
         Assert.Equal([D("2026-12-04"), D("2026-12-07")], days.Select(x => x.Day));
     }
+
+    [Fact]
+    public void Short_day_after_check_out_owes_the_gap_as_negative_hours()
+    {
+        // 08:00–15:00 counts 5,5 h of the 8 h shift: 8 − 5,5 = 2,5 negative hours.
+        var c = AttendanceRules.Calc(Rec("08:00", "15:00"), D("2026-12-01"), Ctx())!;
+        Assert.Equal(330, c.Mins);
+        Assert.Equal(2.5m, c.Neg);
+        var s = AttendanceRules.Summary(Recs(("2026-12-01", Rec("08:00", "15:00"))), [D("2026-12-01")], _ => "", Ctx());
+        Assert.Equal(2.5m, s.Neg);
+
+        // A full day and a day not yet checked out owe nothing.
+        Assert.Equal(0, AttendanceRules.Calc(Rec("08:00", "17:30"), D("2026-12-01"), Ctx())!.Neg);
+        Assert.Equal(0, AttendanceRules.Calc(Rec("08:00", null), D("2026-12-10"), Ctx())!.Neg);
+    }
 }

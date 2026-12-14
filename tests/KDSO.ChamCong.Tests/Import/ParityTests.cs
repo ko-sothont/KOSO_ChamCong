@@ -80,6 +80,16 @@ public class ParityTests
                 string.Join(";", s.Lv.Select(kv => $"{kv.Key}={Fmt.Num(kv.Value)}").OrderBy(x => x)));
         }
 
+        // DECISIONS 33: a short checked-out day now owes the gap as negative hours; the reference had no such rule.
+        string[] intended =
+        [
+            "NV006 2026-12-07 ô: reference «8» ≠ app «<span class=\"dd\">8<em>−0,5</em></span>»",
+            "NV006 Giờ âm: reference «» ≠ app «−0,5»",
+            "NV006 OT được tính: reference «0» ≠ app «-0,5»",
+            "NV013 Giờ âm: reference «» ≠ app «−8,5»",
+            "NV013 OT được tính: reference «0» ≠ app «-8,5»",
+        ];
+        diffs.RemoveAll(intended.Contains);
         Assert.True(diffs.Count == 0, "Khác trang mẫu:\n" + string.Join("\n", diffs));
     }
 }
