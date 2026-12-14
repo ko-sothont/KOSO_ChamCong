@@ -29,7 +29,7 @@
                     }
                 </div></div>
             <div class="row"><label>Từ ngày<input type="date" @bind="_f.From" @bind:after="() => Guard(Recalc)" required /></label><label>Đến ngày<input type="date" @bind="_f.To" @bind:after="() => Guard(Recalc)" required /></label></div>
-            <label hidden="@(_f.From != _f.To)">Buổi<select @bind="_f.Part" @bind:after="() => Guard(Recalc)"><option value="full">Cả ngày</option><option value="am">Buổi sáng</option><option value="pm">Buổi chiều</option></select></label>
+            <label hidden="@(_f.From != _f.To || !(_type?.Negative ?? false))">Buổi<select @bind="_f.Part" @bind:after="() => Guard(Recalc)"><option value="full">Cả ngày</option><option value="am">Buổi sáng</option><option value="pm">Buổi chiều</option></select></label>
             @if (_type?.Hint != null) { <div class="lhint">@_type.Hint</div> }
             <label hidden="@(!(_type?.NeedNote ?? false) && _f.TypeCode != "R")">Nội dung<textarea @bind="_f.Reason" rows="3" maxlength="300" placeholder="Ghi rõ lý do nghỉ"></textarea></label>
             <label>Người duyệt<select @bind="_f.ApproverId">
@@ -152,6 +152,7 @@
     {
         if (_f.To < _f.From) _f.To = _f.From;
         _type = _types.FirstOrDefault(t => t.Code == _f.TypeCode);
+        if (!(_type?.Negative ?? false)) _f.Part = "full";
         _days = await Leave.CountDaysAsync(_f.From, _f.To, _f.From == _f.To ? _f.Part : "full");
         if (!string.IsNullOrEmpty(_f.EmployeeId))
         {

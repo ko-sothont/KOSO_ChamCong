@@ -78,6 +78,9 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
                    ?? throw new InvalidOperationException("Chọn loại nghỉ");
         if (f.To < f.From) throw new InvalidOperationException("Ngày kết thúc phải sau ngày bắt đầu");
         var part = f.From.Date == f.To.Date ? f.Part : "full";
+        // DECISIONS 32: half a day off is only "Nghỉ điều chỉnh" (negative hours); every other type is whole days.
+        if (part != "full" && !type.Negative)
+            throw new InvalidOperationException("Nghỉ nửa ngày chỉ dùng loại Nghỉ điều chỉnh. Các loại nghỉ khác tính cả ngày");
         if (type.NeedNote && string.IsNullOrWhiteSpace(f.Reason)) throw new InvalidOperationException("Loại nghỉ này cần ghi rõ nội dung");
         var days = await CountDaysAsync(f.From, f.To, part);
         if (days <= 0) throw new InvalidOperationException("Khoảng ngày đã chọn không có ngày làm việc");

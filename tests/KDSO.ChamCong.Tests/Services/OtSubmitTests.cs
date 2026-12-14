@@ -54,6 +54,19 @@ public sealed class OtSubmitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Half_day_off_is_only_adjustment_leave()
+    {
+        var access = new AccessService(Db(), new User("nv003@t.local"), new VnClock(_time));
+        var notifier = new ChangeNotifier();
+        var leave = new LeaveService(Db(), access, new AttendanceService(Db(), access, notifier), notifier);
+        var day = new DateTime(2026, 12, 15);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            leave.SubmitAsync(new LeaveForm { TypeCode = "P", From = day, To = day, Part = "am" }));
+        Assert.Contains("Nghỉ điều chỉnh", ex.Message);
+        await leave.SubmitAsync(new LeaveForm { TypeCode = "R", From = day, To = day, Part = "am", Reason = "việc riêng" });
+    }
+
+    [Fact]
     public async Task Only_admin_changes_another_employees_hours()
     {
         AttendanceService Att(string emp)
