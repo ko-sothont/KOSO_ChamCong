@@ -214,6 +214,22 @@ Thêm nữa:
 4. Chép đè nội dung `publish\web` vào `C:\inetpub\KdsoChamCong` (**giữ lại** `appsettings.Production.json` và `web.config` nếu đã sửa).
 5. **Start** site. Ứng dụng tự cập nhật bảng khi khởi động.
 
+> **Lưu ý bản 12/2026 (bảng người dùng theo ERD module cũ):** bản này đổi cấu trúc bảng nhân viên và dự án, không nâng cấp được database cũ. Sao lưu, xuất dữ liệu JSON (Cài đặt → "Xuất toàn bộ dữ liệu"), tạo database mới (bước 3), khởi động site rồi nhập lại dữ liệu từ trang cũ (bước 9).
+
+## 14. Ghép vào database module cũ
+
+Bảng người dùng và dự án đã đặt tên, kiểu cột giống module cũ (sơ đồ `docs/erd/ERD-website.html`). Khi gộp hai database, làm theo thứ tự (nhờ người quản trị SQL làm, sao lưu cả hai database trước):
+
+1. **Vai trò (`roles`)**: so theo `name`. Nếu module cũ đã có vai trò "Quản lý dự án" thì ghi lại id của nó; nếu chưa có thì thêm.
+2. **Người dùng (`users`)**: so theo `mail_normalized` (email viết thường). Trùng email → dùng id của module cũ; không trùng → thêm dòng mới. Ghi lại bảng đổi id cũ → id mới.
+3. **Hồ sơ nhân viên (`employee_profiles`)**: chép sang, đổi `user_id` và `manager_user_id` theo bảng đổi id ở bước 2.
+4. **Dự án (`projects`)**: so theo `identifier` (mã DA…). Trùng → dùng id của module cũ; không trùng → thêm mới. Ghi lại bảng đổi id. Chép `project_profiles` theo id mới.
+5. **Thành viên (`members`)**: chép sang, đổi `user_id`, `project_id`, `role_id` theo các bảng đổi id.
+6. **Bảng chấm công** (attendance, leave_requests, ot_requests, time_allocations, month_close_rows, notifications…): đổi mọi cột `user_id` / `project_id` và các cột người thao tác (`by_emp`, `approver_id`, `decided_by`…) theo bảng đổi id. Chữ trong lịch sử ghi mã NV…/DA… nên không phải sửa.
+7. **Tài khoản đăng nhập (`AspNetUsers`)**: đổi cột `user_id` theo bảng đổi id.
+
+Sau khi gộp, mở web bằng tài khoản Admin, kiểm tra Bảng công tháng gần nhất và tab Dự án.
+
 ## Xử lý sự cố thường gặp
 
 | Hiện tượng | Cách xử lý |

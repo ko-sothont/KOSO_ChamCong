@@ -30,3 +30,10 @@ Kết quả so Bảng công 12/2026 sau khi nhập `sample-state.json` (hôm nay
 1. **Điều kiện gửi bảng công.** Trang mẫu chặn nút "Gửi" khi còn ngày ra muộn chưa xác nhận OT (`lateDays`, cần trường `otSkip`) hoặc giờ chưa phân bổ dự án (`unAlloc`). Bảng `attendance` không có `otSkip`, phân bổ giờ do T1 làm; bản web hiện chỉ chặn khi còn OT chờ duyệt chưa nhắc. Cần thêm cột `ot_skip` và nối `unAlloc` sau khi gộp T1?
 1. **Ô xanh và "Chốt lại".** Trang mẫu: nhân viên sửa trong thời gian mở lại thì `from` của ô xanh giữ giá trị trước lần sửa **đầu tiên**; "Chốt lại" thay toàn bộ dòng chốt (mất cả dấu Admin đã điều chỉnh). Bản web làm đúng như vậy; xác nhận đây là ý muốn.
 1. **Quản lý sửa giờ cấp dưới trong tháng đã khoá.** Trang mẫu chỉ cho Admin hoặc chính nhân viên sửa (`mine`); bản web (Đợt 1) cho cả quản lý, và khoá tháng chỉ áp cho nhân viên tự sửa. Giữ quyền của quản lý?
+
+## T4 Gộp với module cũ (ERD)
+
+1. **Cột bắt buộc / mặc định.** ERD module cũ chưa ghi cột nào được để trống và giá trị mặc định (ví dụ `users.type`, `projects.public`, `projects.active`). Bản web đặt: `type = "User"`, `status = 1`, `admin = 0`, `active = 1`, `public = 0`, `workspace_type = "project"`, các cột còn lại cho phép trống. Cần đối chiếu với database thật của module cũ trước khi gộp.
+1. **`projects.status_code` nghĩa là gì?** Bản web không dùng; trạng thái dự án (đang chạy / tạm dừng / xong) nằm ở `project_profiles.status`. Nếu module cũ có bảng mã trạng thái thì có thể map sang.
+1. **Mật khẩu của module cũ.** `users.hashed_password`, `salt`, `password_type` được giữ chỗ nhưng bản web vẫn đăng nhập bằng tài khoản riêng (ASP.NET Identity, liên kết qua `AspNetUsers.user_id`). Muốn dùng chung một mật khẩu với module cũ thì cần biết cách module cũ băm mật khẩu.
+1. **Người dùng module cũ không có hồ sơ nhân viên.** Sau khi gộp, người chỉ có dòng `users` (không có `employee_profiles`) không hiện trong chấm công; họ vẫn làm thành viên dự án được. Có cần tạo hồ sơ nhân viên cho họ không?
