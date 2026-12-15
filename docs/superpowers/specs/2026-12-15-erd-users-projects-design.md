@@ -26,12 +26,12 @@ Tạm thời **vẫn dùng database SQL Server hiện tại** (anh đã quyết)
 - Nhánh Revit (`dot3/revit-api`) vẫn tạm dừng; khi làm tiếp sẽ phải đổi theo id số.
 
 **Điều cần tránh**
-- Thêm cột riêng của chấm công vào 6 bảng chung (lúc ghép sẽ lệch với bảng cũ). Dữ liệu riêng để ở bảng phụ.
+- Thêm cột riêng của chấm công vào 5 bảng chung (lúc ghép sẽ lệch với bảng cũ). Dữ liệu riêng để ở bảng phụ.
 - Dùng giá trị của cột chung theo nghĩa tự đặt mà module cũ có thể hiểu khác (ví dụ `status_code`, `users.status`) mà không ghi rõ.
 
 ## 3. Ràng buộc
 
-- Định nghĩa 6 bảng lấy từ **ảnh ERD** anh gửi (chưa có mã nguồn module cũ). Cột nào ảnh không thấy rõ thì ghi vào `docs/QUESTIONS.md`.
+- Định nghĩa 5 bảng lấy từ **ảnh ERD** anh gửi (chưa có mã nguồn module cũ). Cột nào ảnh không thấy rõ thì ghi vào `docs/QUESTIONS.md`.
 - ERD có vẻ là SQLite (ngày lưu TEXT, đúng/sai lưu INTEGER). Trên SQL Server, tôi dùng kiểu tương đương (xem mục 5.1).
 - Quy tắc trong `CLAUDE.md` giữ nguyên: lịch sử sửa giờ, tháng đã chốt đóng băng, người nghỉ việc không đăng nhập được, quyền kiểm ở server.
 
