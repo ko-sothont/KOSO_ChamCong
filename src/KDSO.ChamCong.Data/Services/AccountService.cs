@@ -13,7 +13,7 @@ public enum LoginCheck { Ok, NotActivated, Left, Unknown, Disabled }
 public enum AccountState { Active, Pending, Expired, NoCode, Disabled, TempLocked, Left, NoEmail }
 
 public sealed record AccountRow(
-    string EmpId, string Name, string? Email, string? JobTitle, AccountState State,
+    int EmpId, string Name, string? Email, string? JobTitle, AccountState State,
     DateTimeOffset? CodeExpires, DateTimeOffset? LastLogin, DateTimeOffset? LockedUntil, int FailedCount,
     bool IsOwner, bool IsAdmin, bool Paused);
 
@@ -58,20 +58,20 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("000000");
         u.ActivationCodeHash = Hash(u.Id, code);
         u.ActivationExpires = time.GetUtcNow().Add(CodeLife);
+        var e = await db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Email == email);
+        if (e != null) u.UserId = e.Id;
         await users.UpdateAsync(u);
-        var e = await db.Employees.FirstOrDefaultAsync(x => x.Email == email);
-        if (e != null && e.AuthUserId != u.Id) { e.AuthUserId = u.Id; await db.SaveChangesAsync(); }
         return code;
     }
 
     /// <summary>Admin issues an activation code for an employee (shown once).</summary>
-    public async Task<string> IssueActivationCodeAsync(string employeeId)
+    public async Task<string> IssueActivationCodeAsync(int employeeId)
     {
         await access.LoadAsync();
         access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
-        var e = await db.Employees.AsNoTracking().Include(x => x.Exit).FirstAsync(x => x.Id == employeeId);
+        var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == employeeId);
         if (string.IsNullOrEmpty(e.Email)) throw new InvalidOperationException("Nhân viên chưa có email");
-        if (e.Exit != null && e.Exit.LastDay < access.Clock.Today) throw new InvalidOperationException("Nhân viên đã nghỉ việc");
+        if (e.IsLeftOn(access.Clock.Today)) throw new InvalidOperationException("Nhân viên đã nghỉ việc");
         var before = await StateOfAsync(e.Email);
         var code = await IssueForEmailAsync(e.Email);
         await LogAsync(employeeId, before, "Cấp mã kích hoạt mới");
@@ -79,7 +79,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
     }
 
     /// <summary>Admin resets the password: account goes back to "not activated" with a new code.</summary>
-    public async Task<string> ResetAsync(string employeeId)
+    public async Task<string> ResetAsync(int employeeId)
     {
         await access.LoadAsync();
         access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
@@ -107,9 +107,9 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         email = email.Trim().ToLowerInvariant();
         var today = TimeZoneInfo.ConvertTime(time.GetUtcNow(), VnClock.Zone).Date;
         var isOwner = await db.Owners.AnyAsync(o => o.Email == email);
-        var e = await db.Employees.AsNoTracking().Include(x => x.Exit).FirstOrDefaultAsync(x => x.Email == email);
+        var e = await db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Email == email);
         if (e == null && !isOwner) return LoginCheck.Unknown;
-        if (e?.Exit != null && e.Exit.LastDay < today && !isOwner) return LoginCheck.Left;
+        if (e != null && (e.Status == UserStatus.Locked || e.IsLeftOn(today)) && !isOwner) return LoginCheck.Left;
         var u = await users.FindByEmailAsync(email);
         if (u != null && IsDisabled(u) && !isOwner) return LoginCheck.Disabled;
         if (u == null || !await users.HasPasswordAsync(u)) return LoginCheck.NotActivated;
@@ -175,7 +175,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
     }
 
     /// <summary>Admin locks the account: sign in refused and open sessions end on their next request.</summary>
-    public async Task LockAsync(string employeeId)
+    public async Task LockAsync(int employeeId)
     {
         var (e, u) = await TargetAsync(employeeId);
         if (u == null) throw new InvalidOperationException("Nhân viên chưa có tài khoản để khoá");
@@ -191,7 +191,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
     }
 
     /// <summary>Admin unlocks: clears both Admin locks and temporary lockouts after wrong passwords.</summary>
-    public async Task UnlockAsync(string employeeId)
+    public async Task UnlockAsync(int employeeId)
     {
         var (e, u) = await TargetAsync(employeeId);
         if (u == null) return;
@@ -201,7 +201,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         await LogAsync(e.Id, before, (await StateOfAsync(e.Email!)));
     }
 
-    private async Task<(Employee E, AppUser? U)> TargetAsync(string employeeId)
+    private async Task<(Employee E, AppUser? U)> TargetAsync(int employeeId)
     {
         await access.LoadAsync();
         access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
@@ -224,7 +224,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
             : AccountState.Pending);
     }
 
-    private async Task LogAsync(string employeeId, string before, string after)
+    private async Task LogAsync(int employeeId, string before, string after)
     {
         db.EmployeeHistory.Add(new EmployeeHistory
         {
@@ -234,6 +234,6 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         await db.SaveChangesAsync();
     }
 
-    public async Task<IReadOnlyDictionary<string, string>> AccountStatesAsync() =>
+    public async Task<IReadOnlyDictionary<int, string>> AccountStatesAsync() =>
         (await AccountsAsync()).ToDictionary(r => r.EmpId, r => StateText(r.State));
 }

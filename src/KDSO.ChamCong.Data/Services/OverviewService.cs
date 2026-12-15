@@ -37,6 +37,8 @@ public sealed class Overview
     public IReadOnlyList<WeekDay> Week { get; init; } = [];
     public SubInfo Sub { get; init; } = null!;
     public IReadOnlyList<TaskItem> OpenTasks { get; init; } = [];
+    /// <summary>projects.id → code (DA001), for display.</summary>
+    public IReadOnlyDictionary<int, string> ProjectCodes { get; init; } = new Dictionary<int, string>();
     public int TasksOverdue { get; init; }
     public int TasksSoon { get; init; }
     public IReadOnlyList<MyProject> Projects { get; init; } = [];
@@ -59,7 +61,7 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
     private static decimal Q4(decimal x) => Math.Round(x * 4, MidpointRounding.AwayFromZero) / 4;
 
     /// <summary>Reference subInfo(id, ym).</summary>
-    public async Task<SubInfo> SubInfoAsync(string empId, string ym, RuleContext ctx)
+    public async Task<SubInfo> SubInfoAsync(int empId, string ym, RuleContext ctx)
     {
         var y = int.Parse(ym[..4]);
         var m = int.Parse(ym[5..7]);
@@ -93,8 +95,9 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
-        var id = access.MeEmp();
-        if (id == null) return null;
+        var meId = access.MeEmp();
+        if (meId == null) return null;
+        var id = meId.Value;
         var me = access.Emp(id)!;
         var ctx = await att.RuleContextAsync();
         var today = ctx.Today;
@@ -149,23 +152,23 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
         var soon = today.AddDays(3);
 
         // myProj: PM of, tasks with a project, allocations, OT requests.
-        var projects = await db.Projects.AsNoTracking().Include(p => p.Managers).ToListAsync();
-        var mine = new HashSet<string>();
-        foreach (var p in projects.Where(p => p.Managers.Any(m => m.EmployeeId == id))) mine.Add(p.Id);
-        foreach (var t in myTasks.Where(t => t.ProjectId != null)) mine.Add(t.ProjectId!);
-        foreach (var a in allocs.Where(a => a.ProjectId != null)) mine.Add(a.ProjectId!);
-        foreach (var r in recs.Where(r => r.Ot?.ProjectId != null)) mine.Add(r.Ot!.ProjectId!);
+        var projects = await db.Projects.AsNoTracking().Include(p => p.Members).ToListAsync();
+        var mine = new HashSet<int>();
+        foreach (var p in projects.Where(p => p.Members.Any(m => m.RoleId == AppRoles.ProjectManager && m.UserId == id))) mine.Add(p.Id);
+        foreach (var t in myTasks.Where(t => t.ProjectId != null)) mine.Add(t.ProjectId!.Value);
+        foreach (var a in allocs.Where(a => a.ProjectId != null)) mine.Add(a.ProjectId!.Value);
+        foreach (var r in recs.Where(r => r.Ot?.ProjectId != null)) mine.Add(r.Ot!.ProjectId!.Value);
         var mineIds = mine.ToList();
-        var totals = await db.TimeAllocations.AsNoTracking().Where(a => a.ProjectId != null && mineIds.Contains(a.ProjectId!))
+        var totals = await db.TimeAllocations.AsNoTracking().Where(a => a.ProjectId != null && mineIds.Contains(a.ProjectId!.Value))
             .GroupBy(a => a.ProjectId!).Select(g => new { g.Key, H = g.Sum(a => a.Hours) }).ToDictionaryAsync(x => x.Key, x => x.H);
         var myProjects = projects.Where(p => mine.Contains(p.Id))
-            .OrderBy(p => p.Status == "done").ThenBy(p => p.Id, StringComparer.Ordinal)
+            .OrderBy(p => p.Status == "done").ThenBy(p => p.Code, StringComparer.Ordinal)
             .Select(p => new MyProject(p,
                 allocs.Where(a => a.ProjectId == p.Id && Fmt.Ym(a.WorkDate) == ym).Sum(a => a.Hours),
                 allocs.Where(a => a.ProjectId == p.Id).Sum(a => a.Hours),
                 totals.GetValueOrDefault(p.Id),
-                p.Managers.Select(m => access.Emp(m.EmployeeId)?.Name).Where(n => n != null).Select(n => n!).ToList(),
-                p.Managers.Any(m => m.EmployeeId == id)))
+                p.Members.Where(m => m.RoleId == AppRoles.ProjectManager).Select(m => access.Emp(m.UserId)?.Name).Where(n => n != null).Select(n => n!).ToList(),
+                p.Members.Any(m => m.RoleId == AppRoles.ProjectManager && m.UserId == id)))
             .ToList();
 
         // Recent requests: 3 leaves + 3 OT.
@@ -181,7 +184,7 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
         {
             var cc = AttendanceRules.Calc(inputs[r.WorkDate], r.WorkDate, ctx);
             var (chip, cls) = Chip(AttendanceRules.OtInfo(inputs[r.WorkDate], ctx).Status);
-            recent.Add(new RecentItem($"OT|{Fmt.Dm(r.WorkDate)} · {Fmt.Hm(r.Ot!.FromTime)}–{Fmt.Hm(r.Ot.ToTime)}{(cc?.Ot > 0 ? " · " + Fmt.Num(cc.Ot / 60m) + " giờ" : "")} · {r.Ot.ProjectId ?? "Nội bộ"}", chip, cls, r.Ot.RequestedAt));
+            recent.Add(new RecentItem($"OT|{Fmt.Dm(r.WorkDate)} · {Fmt.Hm(r.Ot!.FromTime)}–{Fmt.Hm(r.Ot.ToTime)}{(cc?.Ot > 0 ? " · " + Fmt.Num(cc.Ot / 60m) + " giờ" : "")} · {(r.Ot.ProjectId is { } pj ? projects.FirstOrDefault(p => p.Id == pj)?.Code : null) ?? "Nội bộ"}", chip, cls, r.Ot.RequestedAt));
         }
 
         var sub = await SubInfoAsync(id, ym, ctx);
@@ -211,7 +214,7 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
             Me = me, Today = today, Ym = ym, Ctx = ctx, Month = month, StdDays = std, LeaveLeft = leaveLeft,
             OtWaitHours = pend.Sum(x => x.c!.Ot) / 60m, OtWaitCount = pend.Count,
             TodayRec = todayRec, TodayCalc = todayCalc, TodayShift = AttendanceRules.Shift(today, ctx),
-            Todo = todo, Week = week, Sub = sub, OpenTasks = open,
+            Todo = todo, Week = week, Sub = sub, OpenTasks = open, ProjectCodes = projects.ToDictionary(p => p.Id, p => p.Code),
             TasksOverdue = open.Count(Overdue), TasksSoon = open.Count(t => t.Due != null && t.Due >= today && t.Due <= soon),
             Projects = myProjects, Recent = recent, Kpi = kpi, KpiIsCompany = full,
         };
@@ -228,7 +231,7 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
     };
 
     /// <summary>Reference todoHTML (order and wording kept).</summary>
-    private async Task<List<TodoItem>> TodoAsync(string id, RuleContext ctx, List<Attendance> recs, Dictionary<DateTime, DayInput> inputs,
+    private async Task<List<TodoItem>> TodoAsync(int id, RuleContext ctx, List<Attendance> recs, Dictionary<DateTime, DayInput> inputs,
         Dictionary<DateTime, decimal> allocByDay, int myPending)
     {
         var today = ctx.Today;

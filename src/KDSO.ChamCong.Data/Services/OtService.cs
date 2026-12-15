@@ -23,14 +23,17 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
     public static readonly Dictionary<string, string> StatusNames = new() { ["wait"] = "chờ duyệt", ["ok"] = "đã duyệt", ["no"] = "bị từ chối", ["exp"] = "hết hạn duyệt" };
 
     /// <summary>Reference apChoices0: project PMs when a project is chosen, else tree managers + general managers.</summary>
-    public async Task<IReadOnlyList<Choice>> ApproverChoicesAsync(string empId, string? projectId)
+    public async Task<IReadOnlyList<Choice>> ApproverChoicesAsync(int empId, int? projectId)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
         var list = new List<Choice>();
-        if (!string.IsNullOrEmpty(projectId))
-            foreach (var pm in await db.ProjectManagers.Where(p => p.ProjectId == projectId).Select(p => p.EmployeeId).ToListAsync())
-                list.Add(new Choice(pm, "", "Người nắm chính " + projectId));
+        if (projectId != null)
+        {
+            var code = await db.Projects.Where(p => p.Id == projectId).Select(p => p.Code).FirstOrDefaultAsync();
+            foreach (var pm in await db.Members.Where(p => p.ProjectId == projectId && p.RoleId == AppRoles.ProjectManager).OrderBy(p => p.Id).Select(p => p.UserId).ToListAsync())
+                list.Add(new Choice(pm, "", "Người nắm chính " + code));
+        }
         if (list.Count == 0)
         {
             var chain = access.ChainUp(empId).Where(x => !access.IsGm(x)).ToList();
@@ -38,7 +41,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
                 list.Add(new Choice(chain[i], "", access.IsPm(chain[i]) ? "PM" : i > 0 ? "Cấp trên" : "Quản lý trực tiếp"));
             foreach (var s in access.Seniors()) list.Add(new Choice(s, "", "Quản lý chung"));
         }
-        var seen = new HashSet<string>();
+        var seen = new HashSet<int>();
         return list.Where(x => x.EmpId != empId && access.Emp(x.EmpId) != null && !access.IsLeft(x.EmpId) && seen.Add(x.EmpId))
             .Select(x => x with { Name = access.Emp(x.EmpId)!.Name }).ToList();
     }
@@ -46,7 +49,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
     public async Task<IReadOnlyList<Project>> ProjectsAsync() =>
         await db.Projects.AsNoTracking().Where(p => p.Status != "done").OrderBy(p => p.Id).ToListAsync();
 
-    public async Task SubmitAsync(string empId, DateTime day, TimeSpan from, TimeSpan to, string? projectId, string? approverId, string? reason)
+    public async Task SubmitAsync(int empId, DateTime day, TimeSpan from, TimeSpan to, int? projectId, int? approverId, string? reason)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -83,13 +86,13 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var again = a.Ot != null;
         if (a.Ot == null) { a.Ot = new OtRequest { EmployeeId = empId, WorkDate = day.Date }; }
         var o = a.Ot;
-        o.FromTime = from; o.ToTime = to; o.ProjectId = string.IsNullOrEmpty(projectId) ? null : projectId;
+        o.FromTime = from; o.ToTime = to; o.ProjectId = projectId;
         o.ApproverId = approverId; o.Reason = reason.Trim(); o.RequestedAt = DateTimeOffset.UtcNow;
         o.Status = "wait"; o.DecidedBy = null; o.DecidedAs = null; o.DecidedAt = null;
         var name = access.Emp(empId)!.Name;
         var text = $"{name} {(again ? "gửi lại đơn OT" : "gửi đơn OT")} {Fmt.Dmy(day)} {Fmt.Hm(from)}–{Fmt.Hm(to)} · {reason.Trim()}";
-        db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = "req", Ref = empId + "|" + day.ToString("yyyy-MM-dd"), Text = text });
-        FeedService.Notify(db, approverId, me, "ot", text + ", chờ bạn duyệt", empId + "|" + day.ToString("yyyy-MM-dd"));
+        db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = "req", Ref = access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"), Text = text });
+        FeedService.Notify(db, approverId, me, "ot", text + ", chờ bạn duyệt", access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"));
         await db.SaveChangesAsync();
         await MonthCloseService.SyncReopenAsync(db, access, att, empId, day);
         Publish(empId, day, approverId);
@@ -99,7 +102,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         o.EmployeeId != access.MeEmp() &&
         (access.IsAdmin() || o.ApproverId == access.MeEmp() || access.Manages(o.EmployeeId));
 
-    public async Task DecideAsync(string empId, DateTime day, bool approve, string? reason)
+    public async Task DecideAsync(int empId, DateTime day, bool approve, string? reason)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -113,13 +116,13 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         if (!approve && string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do từ chối");
         var me = access.MeEmp();
         o.Status = approve ? "ok" : "no";
-        o.DecidedBy = me ?? "owner";
+        o.DecidedBy = me;
         o.DecidedAs = access.IsAdmin() ? "Admin" : o.ApproverId == me ? "Người duyệt được chọn" : "Quản lý";
         o.DecidedAt = DateTimeOffset.UtcNow;
         var who = access.Emp(me)?.Name ?? "Admin";
-        var name = access.Emp(empId)?.Name ?? empId;
+        var name = access.Emp(empId)?.Name ?? $"{empId}";
         var text = $"{who} {(approve ? "đã duyệt" : "từ chối")} OT {Fmt.Dmy(day)} của {name}{(approve ? "" : ": " + reason!.Trim())}";
-        db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = approve ? "ok" : "no", Ref = empId + "|" + day.ToString("yyyy-MM-dd"), Text = text });
+        db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = approve ? "ok" : "no", Ref = access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"), Text = text });
         FeedService.Notify(db, empId, me, approve ? "ot_ok" : "ot_no", text);
         await db.SaveChangesAsync();
         await MonthCloseService.SyncReopenAsync(db, access, att, empId, day);
@@ -166,12 +169,13 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var items = await FeedAsync(ym);
         var refs = items.Select(i => i.Ref).Where(r => r != null).Distinct().ToList();
         var keys = refs.Select(r => r!.Split('|')).Where(p => p.Length == 2 && DateTime.TryParse(p[1], out _))
-            .Select(p => (Emp: p[0], Day: DateTime.Parse(p[1]).Date)).ToList();
-        var emps = keys.Select(k => k.Emp).Distinct().ToList();
+            .Select(p => (Emp: IdOf(p[0]), Day: DateTime.Parse(p[1]).Date)).Where(k => k.Emp != null).ToList();
+        var emps = keys.Select(k => k.Emp!.Value).Distinct().ToList();
         var days = keys.Select(k => k.Day).Distinct().ToList();
         var reqs = (await db.OtRequests.AsNoTracking().Where(o => emps.Contains(o.EmployeeId) && days.Contains(o.WorkDate)).ToListAsync())
-            .ToDictionary(o => o.EmployeeId + "|" + o.WorkDate.ToString("yyyy-MM-dd"));
-        string Name(string? id) => id == null || id == "owner" ? "Admin" : access.Emp(id)?.Name ?? id;
+            .ToDictionary(o => access.CodeOf(o.EmployeeId) + "|" + o.WorkDate.ToString("yyyy-MM-dd"));
+        string Name(int? id) => id == null ? "Admin" : access.Emp(id)?.Name ?? $"{id}";
+        int? IdOf(string code) => access.Employees.Values.FirstOrDefault(e => e.Code == code)?.Id;
 
         var list = new List<OtMsg>();
         foreach (var g in items.GroupBy(i => i.Ref ?? i.Id.ToString()))
@@ -179,7 +183,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
             var steps = g.OrderBy(i => i.At).ToList();
             var head = steps.LastOrDefault(i => i.Kind == "req") ?? steps[0];
             var req = reqs.GetValueOrDefault(g.Key);
-            var empId = g.Key.Split('|')[0];
+            var empId = IdOf(g.Key.Split('|')[0]);
             var hist = new List<HistStep>();
             var lastDecision = steps.LastOrDefault(i => i.Kind is "ok" or "no");
             var sent = 0;
@@ -198,7 +202,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         return list.OrderByDescending(m => m.Msg.At).ToList();
     }
 
-    private void Publish(string empId, DateTime day, string? to)
+    private void Publish(int empId, DateTime day, int? to)
     {
         notifier.Publish(new ChangeEvent("ot_requests", empId, day.Date));
         notifier.Publish(new ChangeEvent("attendance", empId, day.Date));

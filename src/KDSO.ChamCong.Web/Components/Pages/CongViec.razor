@@ -16,11 +16,11 @@
         <div class="kbar">
             <select aria-label="Lọc theo dự án" value="@_fp" @onchange="e => _fp = e.Value?.ToString() ?? string.Empty">
                 <option value="">@(_b.Full ? "Tất cả dự án" : "Tất cả dự án của tôi")</option>
-                @foreach (var p in _b.Projects) { <option value="@p.Id" selected="@(_fp == p.Id)">@p.Id · @p.Name</option> }
+                @foreach (var p in _b.Projects) { <option value="@p.Code" selected="@(_fp == p.Code)">@p.Code · @p.Name</option> }
             </select>
             <select aria-label="Lọc theo người" value="@_fw" @onchange="e => _fw = e.Value?.ToString() ?? string.Empty">
                 <option value="">Mọi người</option>
-                @foreach (var e in _b.People) { <option value="@e.Id" selected="@(_fw == e.Id)">Việc của @e.Name</option> }
+                @foreach (var e in _b.People) { <option value="@e.Code" selected="@(_fw == e.Code)">Việc của @e.Name</option> }
                 <option value="-" selected="@(_fw == "-")">Chưa giao cho ai</option>
             </select>
             <input type="search" placeholder="Tìm việc hoặc nhãn" aria-label="Tìm việc" @bind="_fq" @bind:event="oninput" />
@@ -56,15 +56,15 @@
         }
         else
         {
-            var groups = Access.Employees.Values.OrderBy(e => e.Sort).ThenBy(e => e.Id).Select(e => (Id: e.Id, Name: e.Name)).ToList();
-            if (_b.Full) groups.Add(("-", "Chưa giao cho ai"));
+            var groups = Access.Employees.Values.OrderBy(e => e.Sort).ThenBy(e => e.Id).Select(e => (Id: (int?)e.Id, Name: e.Name)).ToList();
+            if (_b.Full) groups.Add((null, "Chưa giao cho ai"));
             var any = false;
             <div class="scroll"><table class="tl">
                 <thead><tr><th>Việc</th><th class="hide">Dự án</th><th>Trạng thái</th><th class="n">Hạn</th><th class="n">Giờ</th><th class="hide">Người</th></tr></thead>
                 <tbody>
                     @foreach (var g in groups)
                     {
-                        var ts = list.Where(t => g.Id == "-" ? t.Assignees.Count == 0 : t.Assignees.Any(a => a.EmployeeId == g.Id)).ToList();
+                        var ts = list.Where(t => g.Id == null ? t.Assignees.Count == 0 : t.Assignees.Any(a => a.EmployeeId == g.Id)).ToList();
                         if (ts.Count == 0) continue;
                         any = true;
                         ts.Sort(DoneLast);
@@ -72,7 +72,7 @@
                         @foreach (var t in ts)
                         {
                             <tr class="@(t.Stage == 3 ? "done" : "")" data-t="@t.Id" tabindex="0" @onclick="() => OpenTask(t.Id)" @onkeydown="e => RowKey(e, t)">
-                                <td>@Pri(t) @t.Title</td><td class="hide">@(t.ProjectId ?? "Nội bộ")</td>
+                                <td>@Pri(t) @t.Title</td><td class="hide">@(t.ProjectId is { } tp ? PCode(tp) : "Nội bộ")</td>
                                 <td><select aria-label="Trạng thái" value="@t.Stage" @onclick:stopPropagation @onkeydown:stopPropagation @onchange="e => SetStage(t.Id, e)">
                                     @for (var i = 0; i < TaskRules.Stages.Length; i++) { <option value="@i" selected="@(t.Stage == i)">@TaskRules.Stages[i]</option> }
                                 </select></td>
@@ -93,7 +93,7 @@
     <input class="ttl" required maxlength="120" placeholder="Tên công việc" aria-label="Tên công việc" @bind="_f.Title" />
     <div class="row"><label>Dự án<select @bind="_f.ProjectId">
             <option value="">Nội bộ / không dự án</option>
-            @foreach (var p in _b?.AllProjects ?? []) { <option value="@p.Id">@p.Id · @p.Name</option> }
+            @foreach (var p in _b?.AllProjects ?? []) { <option value="@p.Id">@p.Code · @p.Name</option> }
         </select></label>
         <label>Trạng thái<select @bind="_f.Stage">
             @for (var i = 0; i < TaskRules.Stages.Length; i++) { <option value="@i">@TaskRules.Stages[i]</option> }
@@ -158,8 +158,8 @@
     protected override async Task ReloadAsync()
     {
         _b = await Tasks.BoardAsync();
-        if (_fp != "" && _b.AllProjects.All(p => p.Id != _fp)) _fp = "";
-        if (_fw != "" && _fw != "-" && Access.Emp(_fw) == null) _fw = "";
+        if (_fp != "" && FpId == null) _fp = "";
+        if (_fw != "" && _fw != "-" && FwId == null) _fw = "";
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -172,9 +172,9 @@
         var today = Access.Clock.Today;
         var q = _fq.Trim().ToLowerInvariant();
         return _b!.Tasks.Where(t =>
-            (_fp == "" || t.ProjectId == _fp) &&
-            (_fw == "" || (_fw == "-" ? t.Assignees.Count == 0 : t.Assignees.Any(a => a.EmployeeId == _fw))) &&
-            (q == "" || (t.Title + " " + string.Join(" ", t.Tags) + " " + t.ProjectId).ToLowerInvariant().Contains(q)) &&
+            (_fp == "" || t.ProjectId == FpId) &&
+            (_fw == "" || (_fw == "-" ? t.Assignees.Count == 0 : t.Assignees.Any(a => a.EmployeeId == FwId))) &&
+            (q == "" || (t.Title + " " + string.Join(" ", t.Tags) + " " + (t.ProjectId is { } tp ? PCode(tp) : "")).ToLowerInvariant().Contains(q)) &&
             (!_fo || TaskRules.Overdue(t, today)));
     }
 
@@ -183,16 +183,21 @@
     private IEnumerable<Employee> Assignable()
     {
         var a = _b?.Assignable ?? [];
-        return a.Concat(_f.Who.Where(id => a.All(e => e.Id != id)).Select(Access.Emp).OfType<Employee>());
+        return a.Concat(_f.Who.Where(id => a.All(e => e.Id != id)).Select(id => Access.Emp(id)).OfType<Employee>());
     }
 
     private static int DoneLast(TaskItem a, TaskItem b) =>
         (a.Stage == 3) != (b.Stage == 3) ? (a.Stage == 3 ? 1 : -1) : TaskRules.Compare(a, b);
 
-    private RenderFragment Avatar(string id) => __builder =>
+    /// <summary>Filters hold codes (DA001 / NV001); these are their ids.</summary>
+    private int? FpId => _b?.AllProjects.FirstOrDefault(p => p.Code == _fp)?.Id;
+    private int? FwId => Access.Employees.Values.FirstOrDefault(e => e.Code == _fw)?.Id;
+    private string PCode(int id) => _b?.AllProjects.FirstOrDefault(p => p.Id == id)?.Code ?? "";
+
+    private RenderFragment Avatar(int id) => __builder =>
     {
-        var name = Access.Emp(id)?.Name ?? id;
-        <i style="background:@TaskRules.Color(id)" title="@name">@TaskRules.Initials(name)</i>
+        var name = Access.Emp(id)?.Name ?? "";
+        <i style="background:@TaskRules.Color(Access.Emp(id)?.Code)" title="@name">@TaskRules.Initials(name)</i>
     };
 
     private static RenderFragment Pri(TaskItem t) => __builder =>
@@ -204,8 +209,8 @@
     {
         var h = Logged(t);
         var cl = TaskService.ReadChecklist(t.Checklist);
-        var pname = t.ProjectId != null ? t.ProjectId + " · " + (_b!.AllProjects.FirstOrDefault(p => p.Id == t.ProjectId)?.Name ?? "đã xoá") : "Nội bộ";
-        <article @key="t.Id" class="kc @(_drag == t.Id ? "dragging" : "")" draggable="true" data-t="@t.Id" tabindex="0" style="--pc:@TaskRules.Color(t.ProjectId)"
+        var pname = t.ProjectId != null ? PCode(t.ProjectId.Value) + " · " + (_b!.AllProjects.FirstOrDefault(p => p.Id == t.ProjectId)?.Name ?? "đã xoá") : "Nội bộ";
+        <article @key="t.Id" class="kc @(_drag == t.Id ? "dragging" : "")" draggable="true" data-t="@t.Id" tabindex="0" style="--pc:@TaskRules.Color(t.ProjectId is { } cp ? PCode(cp) : null)"
                  aria-keyshortcuts="Enter ArrowLeft ArrowRight" aria-description="Enter để mở, mũi tên trái/phải để chuyển cột"
                  @ondragstart="() => _drag = t.Id" @ondragend="() => { _drag = null; _over = null; }"
                  @onclick="() => OpenTask(t.Id)" @onkeydown="e => CardKey(e, t)">
@@ -261,7 +266,7 @@
     {
         if (e.Key != "Enter" || string.IsNullOrWhiteSpace(_qadd[stage])) return;
         var title = _qadd[stage];
-        if (await Run(() => Tasks.QuickAddAsync(title, stage, _fp, _fw), "Đã thêm việc"))
+        if (await Run(() => Tasks.QuickAddAsync(title, stage, FpId, _fw == "-" ? null : FwId), "Đã thêm việc"))
         {
             _qadd[stage] = "";
             _focus = $".qadd[data-q=\"{stage}\"]";
@@ -278,20 +283,20 @@
         _f = t == null
             ? new TaskForm
             {
-                ProjectId = _fp != "" ? _fp : _b!.AllProjects.Where(p => p.Status != "done").OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).FirstOrDefault()?.Id ?? "",
-                Who = _fw != "" && _fw != "-" ? [_fw] : [],
+                ProjectId = FpId ?? _b!.AllProjects.Where(p => p.Status != "done").OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).FirstOrDefault()?.Id,
+                Who = FwId is { } w ? [w] : [],
                 Category = _b!.Categories.FirstOrDefault(),
             }
             : new TaskForm
             {
-                Id = t.Id, Title = t.Title, ProjectId = t.ProjectId ?? "", Stage = t.Stage, Due = t.Due, Est = t.EstHours > 0 ? t.EstHours : null,
+                Id = t.Id, Title = t.Title, ProjectId = t.ProjectId, Stage = t.Stage, Due = t.Due, Est = t.EstHours > 0 ? t.EstHours : null,
                 Category = t.Category, Priority = t.Priority ?? 0, Tags = string.Join(", ", t.Tags), Description = t.Description,
                 Checklist = TaskService.ReadChecklist(t.Checklist), Who = t.Assignees.Select(a => a.EmployeeId).ToList(),
             };
         await ShowDialog("tdlg");
     }
 
-    private void ToggleWho(string id, ChangeEventArgs e)
+    private void ToggleWho(int id, ChangeEventArgs e)
     {
         _f.Who.Remove(id);
         if (e.Value is true) _f.Who.Add(id);
@@ -309,7 +314,7 @@
         var l = _f.Id != null && _b != null && _b.Logged.TryGetValue(_f.Id, out var x) ? x : [];
         if (l.Count == 0) return "Chưa có giờ chấm công gắn vào việc này. Chọn việc trên thẻ chấm công hoặc khi phân bổ giờ.";
         return $"Đã ghi {Fmt.Num(l.Sum(y => y.Hours))} giờ chấm công: "
-               + string.Join(", ", l.GroupBy(y => y.EmpId).Select(g => $"{Access.Emp(g.Key)?.Name ?? g.Key} {Fmt.Num(g.Sum(y => y.Hours))}h")) + ".";
+               + string.Join(", ", l.GroupBy(y => y.EmpId).Select(g => $"{Access.Emp(g.Key)?.Name ?? ""} {Fmt.Num(g.Sum(y => y.Hours))}h")) + ".";
     }
 
     private async Task Save()

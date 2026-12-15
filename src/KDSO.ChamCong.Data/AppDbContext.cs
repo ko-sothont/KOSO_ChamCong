@@ -15,6 +15,8 @@ public class AppUser : IdentityUser<Guid>
     public DateTimeOffset? ActivationExpires { get; set; }
     /// <summary>Added (not in the ERD): last successful sign in, shown in tab Tài khoản.</summary>
     public DateTimeOffset? LastLoginAt { get; set; }
+    /// <summary>account_logins.user_id → users.id.</summary>
+    public int? UserId { get; set; }
 }
 
 public class AppDbContext(DbContextOptions<AppDbContext> options)
@@ -25,10 +27,11 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Owner> Owners => Set<Owner>();
     public DbSet<Employee> Employees => Set<Employee>();
     public DbSet<EmployeePause> EmployeePauses => Set<EmployeePause>();
-    public DbSet<EmployeeExit> EmployeeExits => Set<EmployeeExit>();
+    public DbSet<Role> MemberRoles => Set<Role>();
+    public DbSet<GroupUser> GroupUsers => Set<GroupUser>();
     public DbSet<EmployeeHistory> EmployeeHistory => Set<EmployeeHistory>();
     public DbSet<Project> Projects => Set<Project>();
-    public DbSet<ProjectManager> ProjectManagers => Set<ProjectManager>();
+    public DbSet<Member> Members => Set<Member>();
     public DbSet<TaskItem> Tasks => Set<TaskItem>();
     public DbSet<TaskAssignee> TaskAssignees => Set<TaskAssignee>();
     public DbSet<Attendance> Attendance => Set<Attendance>();
@@ -48,12 +51,16 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
     public static readonly string[] ErdTables =
     [
-        "company_settings", "leave_types", "owners", "employees", "employee_pauses", "employee_exits",
-        "employee_history", "projects", "tasks", "attendance", "attendance_adjustments", "time_allocations",
+        "company_settings", "leave_types", "owners", "users", "employee_profiles", "employee_pauses",
+        "employee_history", "projects", "project_profiles", "members", "roles", "group_users", "tasks", "attendance", "attendance_adjustments", "time_allocations",
         "ot_requests", "leave_requests", "group_feed", "notifications", "ot_feed", "month_submissions",
         "month_closes", "month_close_rows", "month_close_history", "month_reopens",
-        "project_managers", "task_assignees",
+        "task_assignees",
     ];
+
+    protected override void OnConfiguring(DbContextOptionsBuilder o) =>
+        // employee_profiles.manager_user_id → users.id is added by SQL in the Init migration (EF cannot map an FK on a split table).
+        o.ConfigureWarnings(w => w.Ignore(Microsoft.EntityFrameworkCore.Diagnostics.RelationalEventId.ForeignKeyPropertiesMappedToUnrelatedTables));
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -85,41 +92,124 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
         b.Entity<Owner>(e => { e.ToTable("owners"); e.HasKey(x => x.Email); e.Property(x => x.Email).HasMaxLength(256); });
 
+        b.Entity<AppUser>(e =>
+        {
+            e.HasIndex(x => x.UserId).IsUnique().HasFilter("[UserId] IS NOT NULL");
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
+            e.Property(x => x.UserId).HasColumnName("user_id");
+        });
+
         b.Entity<Employee>(e =>
         {
-            e.ToTable("employees");
-            e.Property(x => x.Id).HasMaxLength(20);
-            e.Property(x => x.Email).HasMaxLength(256);
-            e.Property(x => x.Name).HasMaxLength(200);
-            e.HasIndex(x => x.Email).IsUnique().HasFilter("[email] IS NOT NULL");
-            e.HasIndex(x => x.AuthUserId).IsUnique().HasFilter("[auth_user_id] IS NOT NULL");
-            e.HasOne(x => x.Manager).WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.NoAction);
-            e.HasOne(x => x.Exit).WithOne().HasForeignKey<EmployeeExit>(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
-            e.HasMany(x => x.Pauses).WithOne().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+            e.ToTable("users");
+            e.Ignore(x => x.Name);
+            e.Property(x => x.IsAdmin).HasColumnName("admin").HasConversion<int>();
+            e.Property(x => x.Email).HasColumnName("mail");
+            foreach (var p in new[] { "Firstname", "Lastname", "Login", "LoginNormalized", "Email", "MailNormalized" }) e.Property(p).HasMaxLength(256);
+            e.Property(x => x.SecurityStamp).HasMaxLength(64);
+            e.Property(x => x.Type).HasMaxLength(255);
+            e.Property(x => x.HashedPassword).HasMaxLength(128);
+            e.Property(x => x.Salt).HasMaxLength(64);
+            e.Property(x => x.PasswordType).HasMaxLength(255);
+            e.Property(x => x.Status).HasDefaultValue(UserStatus.Active);
+            e.HasIndex(x => x.LoginNormalized).IsUnique().HasFilter("[login_normalized] IS NOT NULL");
+            e.HasIndex(x => x.MailNormalized).IsUnique().HasFilter("[mail_normalized] IS NOT NULL");
+            e.SplitToTable("employee_profiles", t =>
+            {
+                t.Property(x => x.Id).HasColumnName("user_id");
+                t.Property(x => x.Code);
+            e.Property(x => x.Code).HasMaxLength(20);
+                t.Property(x => x.Phone);
+            e.Property(x => x.Phone).HasMaxLength(32);
+                t.Property(x => x.Dob);
+                t.Property(x => x.Dept);
+            e.Property(x => x.Dept).HasMaxLength(128);
+                t.Property(x => x.JobTitle);
+            e.Property(x => x.JobTitle).HasMaxLength(128);
+                t.Property(x => x.ManagerId).HasColumnName("manager_user_id");
+                t.Property(x => x.IsGm);
+                t.Property(x => x.IsPm);
+                t.Property(x => x.DefaultWork);
+            e.Property(x => x.DefaultWork).HasMaxLength(64);
+                t.Property(x => x.JoinDate);
+                t.Property(x => x.ContractType);
+            e.Property(x => x.ContractType).HasMaxLength(64);
+                t.Property(x => x.ContractSigned);
+                t.Property(x => x.ContractEnd);
+                t.Property(x => x.Sort);
+                t.Property(x => x.CreatedAt);
             e.Property(x => x.CreatedAt).HasDefaultValueSql("sysdatetimeoffset()");
+                t.Property(x => x.LeftOn);
+                t.Property(x => x.LeftKind);
+            e.Property(x => x.LeftKind).HasMaxLength(64);
+                t.Property(x => x.LeftReason);
+            });
+            e.HasIndex(x => x.Code).IsUnique();
+            e.HasOne(x => x.Manager).WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.NoAction);
+            e.HasMany(x => x.Pauses).WithOne().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
         });
-        b.Entity<EmployeePause>(e => { e.ToTable("employee_pauses"); e.Property(x => x.CreatedAt).HasDefaultValueSql("sysdatetimeoffset()"); });
-        b.Entity<EmployeeExit>(e => { e.ToTable("employee_exits"); e.HasKey(x => x.EmployeeId); e.Property(x => x.CreatedAt).HasDefaultValueSql("sysdatetimeoffset()"); });
+        b.Entity<Role>(e =>
+        {
+            e.ToTable("roles");
+            e.Property(x => x.Name).HasMaxLength(256);
+            e.Property(x => x.Type).HasMaxLength(30);
+            e.HasIndex(x => x.Name).IsUnique();
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("sysdatetimeoffset()");
+            e.HasData(new Role { Id = AppRoles.ProjectManager, Builtin = 1, Name = AppRoles.ProjectManagerName, Position = 1,
+                Type = "ProjectRole", CreatedAt = new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.FromHours(7)) });
+        });
+        b.Entity<GroupUser>(e =>
+        {
+            e.ToTable("group_users");
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
+        b.Entity<EmployeePause>(e =>
+        {
+            e.ToTable("employee_pauses");
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("sysdatetimeoffset()");
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.CreatedBy).OnDelete(DeleteBehavior.NoAction);
+        });
         b.Entity<EmployeeHistory>(e =>
         {
             e.ToTable("employee_history");
             e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.ByEmp).OnDelete(DeleteBehavior.NoAction);
             e.Property(x => x.At).HasDefaultValueSql("sysdatetimeoffset()");
         });
 
         b.Entity<Project>(e =>
         {
-            e.ToTable("projects", t => t.HasCheckConstraint("ck_projects_status", "status in ('active','hold','done')"));
-            e.Property(x => x.Id).HasMaxLength(20);
-            e.Property(x => x.Budget).HasPrecision(18, 2);
-            e.HasMany(x => x.Managers).WithOne().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.ToTable("projects");
+            e.Property(x => x.Code).HasColumnName("identifier").HasMaxLength(255);
+            e.Property(x => x.Name).HasMaxLength(255);
+            e.Property(x => x.WorkspaceType).HasMaxLength(255);
+            e.Property(x => x.ProgressMode).HasMaxLength(20);
+            foreach (var p in new[] { "Description", "EnabledModules", "EnabledTypes", "Settings", "StatusExplanation" })
+                e.Property(p).HasColumnType("nvarchar(max)");
+            e.HasIndex(x => x.Code).IsUnique();
             e.Property(x => x.CreatedAt).HasDefaultValueSql("sysdatetimeoffset()");
+            e.HasOne<Project>().WithMany().HasForeignKey(x => x.ParentId).OnDelete(DeleteBehavior.NoAction);
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.NoAction);
+            e.SplitToTable("project_profiles", t =>
+            {
+                t.Property(x => x.Id).HasColumnName("project_id");
+                t.Property(x => x.Client);
+            e.Property(x => x.Client).HasMaxLength(256);
+                t.Property(x => x.Budget);
+            e.Property(x => x.Budget).HasPrecision(18, 2);
+                t.Property(x => x.Status);
+            e.Property(x => x.Status).HasMaxLength(20);
+            });
+            e.HasMany(x => x.Members).WithOne().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
         });
-        b.Entity<ProjectManager>(e =>
+        b.Entity<Member>(e =>
         {
-            e.ToTable("project_managers");
-            e.HasKey(x => new { x.ProjectId, x.EmployeeId });
-            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
+            e.ToTable("members");
+            e.Property(x => x.EntityType).HasMaxLength(255);
+            e.Property(x => x.CreatedAt).HasDefaultValueSql("sysdatetimeoffset()");
+            e.HasIndex(x => new { x.ProjectId, x.UserId, x.RoleId }).IsUnique();
+            e.HasOne<Employee>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.NoAction);
         });
         b.Entity<TaskItem>(e =>
         {
@@ -189,6 +279,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         });
 
         b.Entity<GroupFeed>(e => { e.ToTable("group_feed"); e.Property(x => x.At).HasDefaultValueSql("sysdatetimeoffset()"); });
+        // Actor columns (who did it) → users.id, no cascade.
+        Actor<GroupFeed>(b, x => x.ByEmp); Actor<Notification>(b, x => x.ByEmp); Actor<Notification>(b, x => x.ToEmp);
+        Actor<OtFeed>(b, x => x.ByEmp); Actor<DataEdit>(b, x => x.ByEmp); Actor<MonthClose>(b, x => x.ClosedBy);
+        Actor<MonthCloseHistory>(b, x => x.ByEmp); Actor<MonthCloseHistory>(b, x => x.EmployeeId); Actor<MonthReopen>(b, x => x.ByEmp);
+        Actor<AttendanceAdjustment>(b, x => x.ByEmp); Actor<Attendance>(b, x => x.UpdatedBy);
+        Actor<OtRequest>(b, x => x.DecidedBy); Actor<LeaveRequest>(b, x => x.CreatedBy); Actor<LeaveRequest>(b, x => x.DecidedBy);
         b.Entity<DataEdit>(e =>
         {
             e.ToTable("data_edits");
@@ -251,7 +347,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             if (et.ClrType.Namespace != typeof(Employee).Namespace) continue;
             foreach (var p in et.GetProperties())
             {
-                p.SetColumnName(Snake(p.Name));
+                if (p.GetColumnName() is { } cn && cn != p.Name) continue; // explicit HasColumnName
+                p.SetColumnName(p.Name == "EmployeeId" ? "user_id" : Snake(p.Name));
                 var t = Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType;
                 if (t == typeof(DateTime)) p.SetColumnType("date");
                 if (p.ClrType == typeof(string) && p.GetMaxLength() == null && p.GetColumnType() == null)
@@ -270,6 +367,32 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                     var pk = fk.PrincipalKey.Properties[i];
                     if (pk.ClrType == typeof(string)) fk.Properties[i].SetMaxLength(pk.GetMaxLength());
                 }
+    }
+
+    private static void Actor<T>(ModelBuilder b, System.Linq.Expressions.Expression<Func<T, object?>> fk) where T : class =>
+        b.Entity<T>().HasOne<Employee>().WithMany().HasForeignKey(fk).OnDelete(DeleteBehavior.NoAction);
+
+    /// <summary>users.login / *_normalized follow the email; projects.manager_id stays the first PM.</summary>
+    private void Normalize()
+    {
+        foreach (var en in ChangeTracker.Entries<Employee>())
+        {
+            if (en.State is not (EntityState.Added or EntityState.Modified)) continue;
+            var u = en.Entity;
+            var mail = string.IsNullOrWhiteSpace(u.Email) ? null : u.Email.Trim();
+            u.Email = mail;
+            u.Login = mail;
+            u.LoginNormalized = mail?.ToLowerInvariant();
+            u.MailNormalized = mail?.ToLowerInvariant();
+        }
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess) { Normalize(); return base.SaveChanges(acceptAllChangesOnSuccess); }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken ct = default)
+    {
+        Normalize();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, ct);
     }
 
     private static readonly JsonSerializerOptions JsonOpts = new();

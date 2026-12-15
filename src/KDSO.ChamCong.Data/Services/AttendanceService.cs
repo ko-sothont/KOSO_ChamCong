@@ -61,12 +61,12 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         OtTo = a.Ot?.ToTime,
         OtRequestDate = a.Ot?.RequestedAt.Date,
         OtStatus = a.Ot?.Status,
-        OtDecidedBy = a.Ot?.DecidedBy ?? (a.Ot?.DecidedAt != null ? "owner" : null),
+        OtDecidedBy = a.Ot?.DecidedBy?.ToString() ?? (a.Ot?.DecidedAt != null ? "owner" : null),
         PayMode = a.Ot?.PayMode,
         AdjCount = adjCount,
     };
 
-    public async Task<Attendance?> GetDayAsync(string empId, DateTime day)
+    public async Task<Attendance?> GetDayAsync(int empId, DateTime day)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -114,7 +114,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
     private static string Span(TimeSpan? i, TimeSpan? o) => i == null && o == null ? "—" : $"{Fmt.Hm(i)}–{Fmt.Hm(o)}";
 
     /// <summary>Admin or a manager records check in/out for an employee. Reason required; notifies the employee.</summary>
-    public async Task ProxyAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason)
+    public async Task ProxyAsync(int empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -137,7 +137,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
     }
 
     /// <summary>Edit in/out of a day. Self (when month not locked), manager or Admin. Reason required, history kept.</summary>
-    public async Task EditAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason)
+    public async Task EditAsync(int empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -153,7 +153,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         var r = await SaveTimesAsync(empId, day.Date, @in, @out, reason.Trim(), "edit");
         // Reference: a staff edit while the month is reopened marks the cell (rse, blue border) for the Admin to check.
         if (!access.IsAdmin() && await access.ActiveReopenAsync(empId, Fmt.Ym(day)) != null)
-            r.StaffEdit = MonthCloseService.StaffEditJson(prev, me, access.Clock.Now, await RuleContextAsync());
+            r.StaffEdit = MonthCloseService.StaffEditJson(prev, access.CodeOf(me), access.Clock.Now, await RuleContextAsync());
         if (!self)
             FeedService.Notify(db, empId, me, "edit", $"{access.Emp(me)?.Name ?? "Admin"} đã sửa giờ ngày {Fmt.Dmy(day)}: {Span(@in, @out)} · {reason.Trim()}");
         await db.SaveChangesAsync();
@@ -177,14 +177,15 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         var h = AllocationRules.WorkedHours(input, r.WorkDate, ctx);
         var e = access.Emp(r.EmployeeId);
         if (h <= 0 || e == null) return;
-        var a = AllocationRules.Default(e, ctx.Settings.Categories, h);
+        var codes = await db.Projects.AsNoTracking().Select(p => new { p.Code, p.Id }).ToDictionaryAsync(p => p.Code, p => p.Id);
+        var a = AllocationRules.Default(e, ctx.Settings.Categories, h, c => codes.TryGetValue(c, out var pid) ? pid : null);
         a.Id = Guid.NewGuid();
         a.WorkDate = r.WorkDate;
         if (a.ProjectId != null && !await db.Projects.AnyAsync(p => p.Id == a.ProjectId)) a.ProjectId = null;
         db.TimeAllocations.Add(a);
     }
 
-    private async Task<Attendance> SaveTimesAsync(string empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason, string kind)
+    private async Task<Attendance> SaveTimesAsync(int empId, DateTime day, TimeSpan? @in, TimeSpan? @out, string reason, string kind)
     {
         Validate(@in, @out);
         var r = await db.Attendance.FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == day);
@@ -202,12 +203,12 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         return r;
     }
 
-    public string OffWhy(string empId, DateTime d)
+    public string OffWhy(int empId, DateTime d)
     {
         var e = access.Emp(empId);
         if (e == null) return "";
         if (e.JoinDate != null && d < e.JoinDate) return "Chưa vào làm";
-        if (e.Exit != null && d > e.Exit.LastDay) return "Đã nghỉ việc";
+        if (e.IsLeftOn(d)) return "Đã nghỉ việc";
         var p = access.PauseOn(empId, d);
         return p == null ? "" : PauseTypes.TryGetValue(p.Kind, out var n) ? n : "Tạm nghỉ";
     }
@@ -222,11 +223,11 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         access.IsLeft(e.Id) ? "left" : access.PauseOn(e.Id, access.Clock.Today) != null ? "pause" : "active";
 
     /// <summary>Month grid for visible employees (reference renderGrid + summary). Optional single employee.</summary>
-    public async Task<MonthGrid> GetMonthAsync(string ym, string? empId = null)
+    public async Task<MonthGrid> GetMonthAsync(string ym, int? empId = null)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
-        if (empId != null) access.Demand(access.CanViewEmp(empId));
+        if (empId != null) access.Demand(access.CanViewEmp(empId.Value));
         var ctx = await RuleContextAsync();
         var y = int.Parse(ym[..4]);
         var m = int.Parse(ym[5..7]);
@@ -236,7 +237,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         var monthStart = first.ToString("yyyy-MM-dd");
         var emps = access.VisibleEmployees()
             .Where(e => empId == null || e.Id == empId)
-            .Where(e => !(e.Exit != null && e.Exit.LastDay < first) && !(e.JoinDate != null && e.JoinDate > last))
+            .Where(e => !(e.LeftOn != null && e.LeftOn < first) && !(e.JoinDate != null && e.JoinDate > last))
             .ToList();
         var ids = emps.Select(e => e.Id).ToList();
         var recs = await db.Attendance.AsNoTracking().Include(a => a.Ot)
@@ -311,7 +312,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
     /// used by month close (snapshot, reopen sync) which runs as the system. dbx = the caller's context, so the
     /// summary sees the caller's uncommitted changes inside its transaction.
     /// </summary>
-    internal async Task<Dictionary<string, MonthSummary>> SummariesAsync(AppDbContext dbx, IReadOnlyCollection<string> ids, string ym, RuleContext ctx)
+    internal async Task<Dictionary<int, MonthSummary>> SummariesAsync(AppDbContext dbx, IReadOnlyCollection<int> ids, string ym, RuleContext ctx)
     {
         var (y, m) = MonthCloseRules.ParseYm(ym);
         var days = AttendanceRules.MonthDays(y, m);
@@ -323,7 +324,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
             .Where(a => ids.Contains(a.EmployeeId) && a.WorkDate >= first && a.WorkDate <= last)
             .GroupBy(a => new { a.EmployeeId, a.WorkDate }).Select(g => new { g.Key.EmployeeId, g.Key.WorkDate, N = g.Count() })
             .ToListAsync();
-        var res = new Dictionary<string, MonthSummary>();
+        var res = new Dictionary<int, MonthSummary>();
         foreach (var id in ids)
         {
             var inputs = recs.Where(r => r.EmployeeId == id).ToDictionary(r => r.WorkDate,
@@ -350,7 +351,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         }).ToList();
     }
 
-    public async Task<IReadOnlyList<AttendanceAdjustment>> GetAdjustmentsAsync(string ym, string? empId = null)
+    public async Task<IReadOnlyList<AttendanceAdjustment>> GetAdjustmentsAsync(string ym, int? empId = null)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();

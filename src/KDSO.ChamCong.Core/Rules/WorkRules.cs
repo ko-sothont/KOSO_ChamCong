@@ -11,60 +11,60 @@ namespace KDSO.ChamCong.Core.Rules;
 /// </summary>
 public sealed class ProjectScope
 {
-    private readonly Func<string, bool> _vis;
+    private readonly Func<int, bool> _vis;
 
-    public ProjectScope(bool full, string? me, IEnumerable<string> myProjects, Func<string, bool> vis, IEnumerable<string>? mates = null)
+    public ProjectScope(bool full, int? me, IEnumerable<int> myProjects, Func<int, bool> vis, IEnumerable<int>? mates = null)
     {
         Full = full;
         Me = me;
-        MyProjects = new HashSet<string>(myProjects);
+        MyProjects = new HashSet<int>(myProjects);
         _vis = vis;
-        Mates = new HashSet<string>(mates ?? Enumerable.Empty<string>());
+        Mates = new HashSet<int>(mates ?? Enumerable.Empty<int>());
     }
 
     /// <summary>Reference FULL(): admin or senior.</summary>
     public bool Full { get; }
-    public string? Me { get; }
+    public int? Me { get; }
     /// <summary>Reference myProj(): projects I manage, have a task in, allocated hours to or asked OT for.</summary>
-    public ISet<string> MyProjects { get; }
+    public ISet<int> MyProjects { get; }
     /// <summary>Reference mates(): people working in my projects.</summary>
-    public ISet<string> Mates { get; }
+    public ISet<int> Mates { get; }
 
-    public bool Vis(string empId) => _vis(empId);
+    public bool Vis(int empId) => _vis(empId);
 
     /// <summary>Reference seeP.</summary>
-    public bool SeeProject(string? projectId) => Full || projectId != null && MyProjects.Contains(projectId);
+    public bool SeeProject(int? projectId) => Full || projectId != null && MyProjects.Contains(projectId.Value);
 
     /// <summary>Reference seeT: FULL, or one assignee is visible to me, or the task's project is mine.</summary>
-    public bool SeeTask(string? projectId, IEnumerable<string> assignees) =>
-        Full || Me != null && (assignees.Any(_vis) || !string.IsNullOrEmpty(projectId) && MyProjects.Contains(projectId!));
+    public bool SeeTask(int? projectId, IEnumerable<int> assignees) =>
+        Full || Me != null && (assignees.Any(_vis) || projectId != null && MyProjects.Contains(projectId.Value));
 
     public bool SeeTask(TaskItem t) => SeeTask(t.ProjectId, t.Assignees.Select(a => a.EmployeeId));
 
     /// <summary>Reference myProj(id).</summary>
-    public static HashSet<string> MyProjectsOf(string? me,
-        IEnumerable<(string Project, IEnumerable<string> Managers)> projects,
-        IEnumerable<(string? Project, IEnumerable<string> Assignees)> tasks,
-        IEnumerable<(string Emp, string? Project)> workRefs)
+    public static HashSet<int> MyProjectsOf(int? me,
+        IEnumerable<(int Project, IEnumerable<int> Managers)> projects,
+        IEnumerable<(int? Project, IEnumerable<int> Assignees)> tasks,
+        IEnumerable<(int Emp, int? Project)> workRefs)
     {
-        var s = new HashSet<string>();
+        var s = new HashSet<int>();
         if (me == null) return s;
-        foreach (var p in projects) if (p.Managers.Contains(me)) s.Add(p.Project);
-        foreach (var t in tasks) if (!string.IsNullOrEmpty(t.Project) && t.Assignees.Contains(me)) s.Add(t.Project!);
-        foreach (var w in workRefs) if (w.Emp == me && !string.IsNullOrEmpty(w.Project)) s.Add(w.Project!);
+        foreach (var p in projects) if (p.Managers.Contains(me.Value)) s.Add(p.Project);
+        foreach (var t in tasks) if (t.Project != null && t.Assignees.Contains(me.Value)) s.Add(t.Project.Value);
+        foreach (var w in workRefs) if (w.Emp == me && w.Project != null) s.Add(w.Project.Value);
         return s;
     }
 
     /// <summary>Reference mates(): managers and assignees of my projects, and people who allocated hours to them.</summary>
-    public static HashSet<string> MatesOf(ISet<string> mine,
-        IEnumerable<(string Project, IEnumerable<string> Managers)> projects,
-        IEnumerable<(string? Project, IEnumerable<string> Assignees)> tasks,
-        IEnumerable<(string Emp, string? Project)> allocations)
+    public static HashSet<int> MatesOf(ISet<int> mine,
+        IEnumerable<(int Project, IEnumerable<int> Managers)> projects,
+        IEnumerable<(int? Project, IEnumerable<int> Assignees)> tasks,
+        IEnumerable<(int Emp, int? Project)> allocations)
     {
-        var m = new HashSet<string>();
+        var m = new HashSet<int>();
         foreach (var p in projects) if (mine.Contains(p.Project)) foreach (var e in p.Managers) m.Add(e);
-        foreach (var t in tasks) if (t.Project != null && mine.Contains(t.Project)) foreach (var e in t.Assignees) m.Add(e);
-        foreach (var a in allocations) if (a.Project != null && mine.Contains(a.Project)) m.Add(a.Emp);
+        foreach (var t in tasks) if (t.Project != null && mine.Contains(t.Project.Value)) foreach (var e in t.Assignees) m.Add(e);
+        foreach (var a in allocations) if (a.Project != null && mine.Contains(a.Project.Value)) m.Add(a.Emp);
         return m;
     }
 }
@@ -113,10 +113,11 @@ public static class AllocationRules
         work != null && work.StartsWith("p:", StringComparison.Ordinal) && work.Length > 2 ? work.Substring(2) : null;
 
     /// <summary>Reference defA: one row with the employee's default work, category and the given hours.</summary>
-    public static TimeAllocation Default(Employee e, IReadOnlyList<string> categories, decimal hours) => new()
+    /// <param name="projectIdOf">Project code (DA001) → projects.id.</param>
+    public static TimeAllocation Default(Employee e, IReadOnlyList<string> categories, decimal hours, Func<string, int?> projectIdOf) => new()
     {
         EmployeeId = e.Id,
-        ProjectId = DefaultProject(e.DefaultWork),
+        ProjectId = DefaultProject(e.DefaultWork) is { } code ? projectIdOf(code) : null,
         Category = categories.Count > 0 ? categories[0] : null,
         Hours = hours,
     };

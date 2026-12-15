@@ -1,6 +1,6 @@
 namespace KDSO.ChamCong.Data.Services;
 
-public sealed record ChangeEvent(string Table, string? EmployeeId, DateTime? Day);
+public sealed record ChangeEvent(string Table, int? EmployeeId, DateTime? Day);
 
 /// <summary>In-memory change bus (single server). Open pages subscribe and re-render.</summary>
 public sealed class ChangeNotifier

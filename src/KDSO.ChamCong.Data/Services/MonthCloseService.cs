@@ -33,7 +33,7 @@ public sealed class SubRow
 
 public sealed class CloseRowView
 {
-    public string EmployeeId { get; init; } = "";
+    public int EmployeeId { get; init; }
     public CloseRow Row { get; init; } = null!;
     /// <summary>Fields changed by the employee while reopened (blue, waiting for "Đã kiểm tra").</summary>
     public Dictionary<string, StaffEditMark> Se { get; init; } = new();
@@ -45,7 +45,7 @@ public sealed class CloseView
     public string Ym { get; init; } = "";
     public MonthClose Close { get; init; } = null!;
     public DateTime CloseDay { get; init; }
-    public Dictionary<string, CloseRowView> Rows { get; init; } = new();
+    public Dictionary<int, CloseRowView> Rows { get; init; } = new();
     public IReadOnlyList<MonthCloseHistory> History { get; init; } = [];
 }
 
@@ -133,6 +133,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     }
 
     /// <summary>Reference r.rse = {at, by, from}; "from" keeps the value before the first staff edit.</summary>
+    /// <param name="by">Code (NV001) of who edited; empty = owner.</param>
     public static string StaffEditJson(Attendance? prev, string? by, DateTimeOffset now, RuleContext ctx)
     {
         var was = ParseStaffEdit(prev?.StaffEdit)?.From;
@@ -156,11 +157,15 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
 
     // ---------- helpers ----------
 
-    private string? Me => access.MeEmp();
-    private string ByMe => access.MeEmp() ?? "owner";
+    private int? Me => access.MeEmp();
+    private int? ByMe => access.MeEmp();
 
     /// <summary>Reference lWho.</summary>
-    public string Who(string? id) => id is null or "owner" ? "Admin cao nhất" : id == "auto" ? "Hệ thống" : access.Emp(id)?.Name ?? id;
+    /// <summary>Name for a code stored in JSON (close edits, staff edits): empty / "owner" = owner, "auto" = system.</summary>
+    public string WhoCode(string? code) => string.IsNullOrEmpty(code) || code == "owner" ? "Admin cao nhất" : code == "auto" ? "Hệ thống"
+        : access.Employees.Values.FirstOrDefault(e => e.Code == code)?.Name ?? code;
+
+    public string Who(int? id) => id is null ? "Admin cao nhất" : access.Emp(id)?.Name ?? $"{id}";
 
     private void DemandAdmin() => access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
 
@@ -170,7 +175,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
         var first = new DateTime(y, m, 1);
         var last = first.AddMonths(1).AddDays(-1);
         return access.Employees.Values
-            .Where(e => !(e.Exit != null && e.Exit.LastDay < first) && !(e.JoinDate != null && e.JoinDate > last))
+            .Where(e => !(e.LeftOn != null && e.LeftOn < first) && !(e.JoinDate != null && e.JoinDate > last))
             .OrderBy(e => e.Sort).ThenBy(e => e.Id);
     }
 
@@ -182,7 +187,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     }
 
     /// <summary>Reference pendOT: OT of the month (calc, finished day) still waiting for approval.</summary>
-    private async Task<Dictionary<string, List<PendingOt>>> PendingAsync(IReadOnlyCollection<string> ids, string ym, RuleContext ctx)
+    private async Task<Dictionary<int, List<PendingOt>>> PendingAsync(IReadOnlyCollection<int> ids, string ym, RuleContext ctx)
     {
         var (first, last) = Range(ym);
         var recs = await db.Attendance.AsNoTracking().Include(a => a.Ot)
@@ -270,7 +275,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     }
 
     /// <summary>Reference openSheet: the detailed monthly sheet.</summary>
-    public async Task<SheetView> SheetAsync(string empId, string ym)
+    public async Task<SheetView> SheetAsync(int empId, string ym)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -349,7 +354,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     }
 
     /// <summary>Reference subHist: submission log + close events of one employee and month.</summary>
-    private async Task<IReadOnlyList<HistItem>> HistoryAsync(string empId, string ym)
+    private async Task<IReadOnlyList<HistItem>> HistoryAsync(int empId, string ym)
     {
         var today = access.Clock.Today;
         var settings = await db.CompanySettings.AsNoTracking().FirstAsync();
@@ -369,7 +374,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
         var ro = await db.MonthReopens.AsNoTracking().FirstOrDefaultAsync(r => r.EmployeeId == empId && r.Ym == ym);
         if (ro != null && ro.ClosedEarlyAt == null && ro.UntilDate < today)
             L.Add(new HistItem(new DateTimeOffset(ro.UntilDate.AddHours(23).AddMinutes(59), ict), "Hết hạn sửa, bảng công tự khoá", "Hệ thống", ""));
-        var name = access.Emp(empId)?.Name ?? empId;
+        var name = access.Emp(empId)?.Name ?? $"{empId}";
         foreach (var x in h.Where(x => !SubLogNames.ContainsKey(x.Action) && x.Action != "close"))
         {
             var t = x.Action switch
@@ -392,7 +397,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
             L.Add(new HistItem(x.At, t, Who(x.ByEmp), string.Join(" · ", parts)));
         }
         var cl = await db.MonthCloses.AsNoTracking().FirstOrDefaultAsync(c => c.Ym == ym);
-        if (cl != null) L.Add(new HistItem(cl.ClosedAt, "Chốt số liệu tính lương", cl.ClosedBy == "auto" ? "Hệ thống" : Who(cl.ClosedBy), ""));
+        if (cl != null) L.Add(new HistItem(cl.ClosedAt, "Chốt số liệu tính lương", cl.ClosedBy == null && !await db.MonthCloseHistory.AnyAsync(h => h.Ym == ym && h.Action == "reclose") ? "Hệ thống" : Who(cl.ClosedBy), ""));
         return L.OrderBy(x => x.At).ToList();
     }
 
@@ -470,7 +475,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     // ---------- writes: close ----------
 
     /// <summary>Reference snapMonth (rows for the employees of the month).</summary>
-    private async Task<Dictionary<string, CloseRow>> SnapAsync(string ym, RuleContext ctx)
+    private async Task<Dictionary<int, CloseRow>> SnapAsync(string ym, RuleContext ctx)
     {
         var ids = InMonth(ym).Select(e => e.Id).ToList();
         var sums = await att.SummariesAsync(db, ids, ym, ctx);
@@ -503,7 +508,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
         foreach (var ym in add)
         {
             var rows = await SnapAsync(ym, ctx);
-            db.MonthCloses.Add(new MonthClose { Ym = ym, ClosedAt = now, ClosedBy = "auto" });
+            db.MonthCloses.Add(new MonthClose { Ym = ym, ClosedAt = now, ClosedBy = null });
             foreach (var (id, row) in rows)
                 db.MonthCloseRows.Add(new MonthCloseRow { Ym = ym, EmployeeId = id, Snapshot = JsonSerializer.Serialize(row, Json), StaffEdits = "{}" });
             var dl = MonthCloseRules.NextMonthDay(ym, ctx.Settings.SubDay).AddDays(1);
@@ -536,7 +541,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
         {
             var o = old.FirstOrDefault(x => x.EmployeeId == id);
             if (o == null) continue;
-            ch.AddRange(MonthCloseRules.Diff(ParseRow(o.Snapshot), r).Select(c => new[] { c[0], c[1], c[2], access.Emp(id)?.Name ?? id }));
+            ch.AddRange(MonthCloseRules.Diff(ParseRow(o.Snapshot), r).Select(c => new[] { c[0], c[1], c[2], access.Emp(id)?.Name ?? $"{id}" }));
         }
         db.MonthCloseRows.RemoveRange(old);
         await db.SaveChangesAsync();
@@ -555,7 +560,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     }
 
     /// <summary>Reference openCadj submit: Admin adjusts closed numbers of one employee; reason required; history kept.</summary>
-    public async Task AdjustAsync(string empId, string ym, IReadOnlyDictionary<string, decimal> values, string why, string? @ref)
+    public async Task AdjustAsync(int empId, string ym, IReadOnlyDictionary<string, decimal> values, string why, string? @ref)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -581,7 +586,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
             if (nv == cur) continue;
             ch.Add([f.Key, Fmt.Num(cur), Fmt.Num(nv)]);
             s.Set(f.Key, nv);
-            (s.Ed ??= new())[f.Key] = new CloseEdit { Old = Fmt.Num(cur), At = at, By = ByMe, Why = why.Trim() };
+            (s.Ed ??= new())[f.Key] = new CloseEdit { Old = Fmt.Num(cur), At = at, By = access.CodeOf(ByMe), Why = why.Trim() };
         }
         if (ch.Count == 0) throw new InvalidOperationException("Không có số liệu nào thay đổi");
         row.Snapshot = JsonSerializer.Serialize(s, Json);
@@ -595,7 +600,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     }
 
     /// <summary>Reference rof submit: only the Admin reopens one employee's month until a date; the employee is notified.</summary>
-    public async Task ReopenAsync(string empId, string ym, DateTime until, string why)
+    public async Task ReopenAsync(int empId, string ym, DateTime until, string why)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -621,7 +626,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     }
 
     /// <summary>Reference data-roclose ("Đóng ngay"): the Admin ends a running reopen early.</summary>
-    public async Task CloseReopenAsync(string empId, string ym)
+    public async Task CloseReopenAsync(int empId, string ym)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -637,7 +642,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     }
 
     /// <summary>Reference data-sechk ("Đã kiểm tra"): the Admin acknowledges the staff edits (blue marks cleared).</summary>
-    public async Task MarkCheckedAsync(string empId, string ym)
+    public async Task MarkCheckedAsync(int empId, string ym)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -666,7 +671,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     /// the closed row follows the live numbers; changed fields are marked as staff edits and logged.
     /// Call after saving a change of the employee's attendance, inside the caller's transaction.
     /// </summary>
-    public static async Task SyncReopenAsync(AppDbContext db, AccessService access, AttendanceService att, string empId, DateTime day)
+    public static async Task SyncReopenAsync(AppDbContext db, AccessService access, AttendanceService att, int empId, DateTime day)
     {
         var ym = Fmt.Ym(day);
         var today = access.Clock.Today;
@@ -690,13 +695,13 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
         var me = access.MeEmp();
         db.MonthCloseHistory.Add(new MonthCloseHistory
         {
-            Id = Guid.NewGuid(), Ym = ym, EmployeeId = empId, At = now, ByEmp = me ?? "owner", Action = "staffedit", Changes = ChJson(ch),
+            Id = Guid.NewGuid(), Ym = ym, EmployeeId = empId, At = now, ByEmp = me, Action = "staffedit", Changes = ChJson(ch),
             Reason = me == empId ? "Nhân viên sửa công trong thời gian được mở; số liệu chốt tự cập nhật" : "Cập nhật số liệu chốt theo công đã sửa trong thời gian mở",
         });
         await db.SaveChangesAsync();
     }
 
-    private void Publish(string empId)
+    private void Publish(int empId)
     {
         notifier.Publish(new ChangeEvent("month_closes", empId, null));
         notifier.Publish(new ChangeEvent("notifications", empId, null));

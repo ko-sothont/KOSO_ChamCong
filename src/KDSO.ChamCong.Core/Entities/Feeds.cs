@@ -7,7 +7,7 @@ public class GroupFeed
 {
     public Guid Id { get; set; }
     public DateTimeOffset At { get; set; }
-    public string? ByEmp { get; set; }
+    public int? ByEmp { get; set; }
     public string Kind { get; set; } = "";
     public string? Ref { get; set; }
     public string Text { get; set; } = "";
@@ -17,9 +17,9 @@ public class GroupFeed
 public class Notification
 {
     public Guid Id { get; set; }
-    public string? ToEmp { get; set; }
+    public int? ToEmp { get; set; }
     public DateTimeOffset At { get; set; }
-    public string? ByEmp { get; set; }
+    public int? ByEmp { get; set; }
     public string Kind { get; set; } = "";
     public string? Ref { get; set; }
     public string Text { get; set; } = "";
@@ -32,7 +32,7 @@ public class OtFeed
     public Guid Id { get; set; }
     public string Ym { get; set; } = "";
     public DateTimeOffset At { get; set; }
-    public string? ByEmp { get; set; }
+    public int? ByEmp { get; set; }
     public string Kind { get; set; } = "";
     public string? Ref { get; set; }
     public string Text { get; set; } = "";
@@ -41,7 +41,7 @@ public class OtFeed
 /// <summary>Table month_submissions.</summary>
 public class MonthSubmission
 {
-    public string EmployeeId { get; set; } = "";
+    public int EmployeeId { get; set; }
     public string Ym { get; set; } = "";
     public DateTimeOffset SubmittedAt { get; set; }
     public bool Auto { get; set; }
@@ -52,14 +52,14 @@ public class MonthClose
 {
     public string Ym { get; set; } = "";
     public DateTimeOffset ClosedAt { get; set; }
-    public string? ClosedBy { get; set; }
+    public int? ClosedBy { get; set; }
 }
 
 /// <summary>Table month_close_rows.</summary>
 public class MonthCloseRow
 {
     public string Ym { get; set; } = "";
-    public string EmployeeId { get; set; } = "";
+    public int EmployeeId { get; set; }
     public string Snapshot { get; set; } = "{}";
     public string StaffEdits { get; set; } = "{}";
 }
@@ -69,9 +69,9 @@ public class MonthCloseHistory
 {
     public Guid Id { get; set; }
     public string Ym { get; set; } = "";
-    public string? EmployeeId { get; set; }
+    public int? EmployeeId { get; set; }
     public DateTimeOffset At { get; set; }
-    public string? ByEmp { get; set; }
+    public int? ByEmp { get; set; }
     public string Action { get; set; } = "";
     public string? Changes { get; set; }
     public string? Reason { get; set; }
@@ -80,12 +80,12 @@ public class MonthCloseHistory
 /// <summary>Table month_reopens.</summary>
 public class MonthReopen
 {
-    public string EmployeeId { get; set; } = "";
+    public int EmployeeId { get; set; }
     public string Ym { get; set; } = "";
     public DateTime UntilDate { get; set; }
     public string? Reason { get; set; }
     public DateTimeOffset At { get; set; }
-    public string? ByEmp { get; set; }
+    public int? ByEmp { get; set; }
     public DateTimeOffset? ClosedEarlyAt { get; set; }
 }
 
@@ -94,7 +94,7 @@ public class DataEdit
 {
     public Guid Id { get; set; }
     public DateTimeOffset At { get; set; }
-    public string? ByEmp { get; set; }
+    public int? ByEmp { get; set; }
     public string? ByEmail { get; set; }
     public string TableName { get; set; } = "";
     /// <summary>Primary key of the row, e.g. "employee_id=NV003; work_date=2026-12-09".</summary>

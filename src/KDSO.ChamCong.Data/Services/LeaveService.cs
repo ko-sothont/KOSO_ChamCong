@@ -6,7 +6,7 @@ namespace KDSO.ChamCong.Data.Services;
 
 public sealed class LeaveForm
 {
-    public string EmployeeId { get; set; } = "";
+    public int EmployeeId { get; set; }
     public string TypeCode { get; set; } = "P";
     public DateTime From { get; set; }
     public DateTime To { get; set; }
@@ -15,10 +15,10 @@ public sealed class LeaveForm
     public TimeOnly? FromTime { get; set; }
     public TimeOnly? ToTime { get; set; }
     public string? Reason { get; set; }
-    public string? ApproverId { get; set; }
+    public int? ApproverId { get; set; }
 }
 
-public sealed record Choice(string EmpId, string Name, string As);
+public sealed record Choice(int EmpId, string Name, string As);
 
 /// <summary>One line of a leave request history (reference lHist): Kind c/o/n/w.</summary>
 public sealed record HistStep(string Kind, string Label, string Who, DateTimeOffset? At);
@@ -33,7 +33,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     public static readonly Dictionary<string, string> StatusNames = new() { ["wait"] = "Chờ duyệt", ["ok"] = "Đã duyệt", ["no"] = "Từ chối", ["revoked"] = "Đã thu hồi" };
 
     /// <summary>Reference lApList: direct manager → upper managers → general managers → Admin; excludes self and left.</summary>
-    public async Task<IReadOnlyList<Choice>> ApproverChoicesAsync(string empId)
+    public async Task<IReadOnlyList<Choice>> ApproverChoicesAsync(int empId)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -41,7 +41,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     }
 
     /// <summary>Reference lApList (no database access; access must be loaded).</summary>
-    private List<Choice> Choices(string empId)
+    private List<Choice> Choices(int empId)
     {
         var list = new List<Choice>();
         var chain = access.ChainUp(empId).Where(x => !access.IsGm(x)).ToList();
@@ -49,12 +49,12 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
             list.Add(new Choice(chain[i], "", access.IsPm(chain[i]) ? "PM" : i > 0 ? "Cấp trên" : "Quản lý trực tiếp"));
         foreach (var s in access.Seniors()) list.Add(new Choice(s, "", "Quản lý chung"));
         foreach (var a in access.Employees.Values.Where(e => e.IsAdmin).OrderBy(e => e.Sort)) list.Add(new Choice(a.Id, "", "Admin"));
-        var seen = new HashSet<string>();
+        var seen = new HashSet<int>();
         return list.Where(x => x.EmpId != empId && !access.IsLeft(x.EmpId) && seen.Add(x.EmpId))
             .Select(x => x with { Name = access.Emp(x.EmpId)!.Name }).ToList();
     }
 
-    public async Task<decimal> AnnualLeftAsync(string empId, int year)
+    public async Task<decimal> AnnualLeftAsync(int empId, int year)
     {
         var s = await db.CompanySettings.AsNoTracking().FirstAsync();
         var from = new DateTime(year, 1, 1);
@@ -78,7 +78,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         await access.LoadAsync();
         db.ChangeTracker.Clear();
         var me = access.MeEmp();
-        if (string.IsNullOrEmpty(f.EmployeeId)) f.EmployeeId = me ?? throw new InvalidOperationException("Chọn người nghỉ");
+        if (f.EmployeeId == 0) f.EmployeeId = me ?? throw new InvalidOperationException("Chọn người nghỉ");
         access.Demand(f.EmployeeId == me || access.IsAdmin() || access.Manages(f.EmployeeId));
         var type = await db.LeaveTypes.AsNoTracking().FirstOrDefaultAsync(t => t.Code == f.TypeCode && t.Active)
                    ?? throw new InvalidOperationException("Chọn loại nghỉ");
@@ -163,7 +163,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     private List<HistStep> History(LeaveRequest l, IReadOnlyList<GroupFeed> feed)
     {
         var cb = l.CreatedBy ?? l.EmployeeId;
-        var h = new List<HistStep> { new("c", "Tạo đơn", Who(cb) + (cb != l.EmployeeId ? $" (tạo hộ {access.Emp(l.EmployeeId)?.Name ?? l.EmployeeId})" : ""), l.CreatedAt) };
+        var h = new List<HistStep> { new("c", "Tạo đơn", Who(cb) + (cb != l.EmployeeId ? $" (tạo hộ {access.Emp(l.EmployeeId)?.Name ?? $"{l.EmployeeId}"})" : ""), l.CreatedAt) };
         switch (l.Status)
         {
             case "ok" or "no":
@@ -207,7 +207,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         }
         Decide(l, "ok", null);
         var type = await db.LeaveTypes.AsNoTracking().FirstAsync(t => t.Code == l.TypeCode);
-        var name = access.Emp(l.EmployeeId)?.Name ?? l.EmployeeId;
+        var name = access.Emp(l.EmployeeId)?.Name ?? $"{l.EmployeeId}";
         db.GroupFeed.Add(new GroupFeed
         {
             Id = Guid.NewGuid(), At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(), Kind = "leave", Ref = l.Id.ToString(),
@@ -255,7 +255,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         db.GroupFeed.Add(new GroupFeed
         {
             Id = Guid.NewGuid(), At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(), Kind = "undo", Ref = l.Id.ToString(),
-            Text = $"{access.Emp(l.EmployeeId)?.Name ?? l.EmployeeId} không nghỉ {rvType.Name} {Range(l)} nữa, đơn đã bị thu hồi.",
+            Text = $"{access.Emp(l.EmployeeId)?.Name ?? $"{l.EmployeeId}"} không nghỉ {rvType.Name} {Range(l)} nữa, đơn đã bị thu hồi.",
         });
         FeedService.Notify(db, l.EmployeeId, access.MeEmp(), "leave_rv", $"Đơn nghỉ {Range(l)} đã bị thu hồi: {reason.Trim()}", l.Id.ToString());
         await db.SaveChangesAsync();
@@ -272,7 +272,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     }
 
     /// <summary>Reference lWho.</summary>
-    public string Who(string? empId) => empId == null ? "Admin cao nhất" : access.Emp(empId)?.Name ?? empId;
+    public string Who(int? empId) => empId == null ? "Admin cao nhất" : access.Emp(empId)?.Name ?? $"{empId}";
 
     /// <summary>Role the decider acts as (reference lCan: lApList role, else Quản lý chung / Admin / Admin cao nhất).</summary>
     private string Role(LeaveRequest l)

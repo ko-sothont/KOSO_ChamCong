@@ -47,10 +47,10 @@ else
 
 @code {
     private List<Employee> _emps = [];
-    private readonly HashSet<string> _col = [];
-    private string? _did;
+    private readonly HashSet<int> _col = [];
+    private int? _did;
     private string? _over;
-    private string? _overCard;
+    private int? _overCard;
     private bool _overOk;
     private string? _hint;
 
@@ -65,13 +65,13 @@ else
             if (e.ManagerId != null && _emps.All(x => x.Id != e.ManagerId)) e.ManagerId = null;
     }
 
-    private Employee? Emp(string? id) => id == null ? null : _emps.FirstOrDefault(e => e.Id == id);
+    private Employee? Emp(int? id) => id == null ? null : _emps.FirstOrDefault(e => e.Id == id);
     private IEnumerable<Employee> Active() => _emps.Where(e => !Access.IsLeft(e.Id));
     private IEnumerable<Employee> Gm() => Active().Where(e => e.ManagerId == null && e.IsGm);
     private IEnumerable<Employee> Pm() => Active().Where(e => e.ManagerId == null && e.IsPm && !e.IsGm);
     private IEnumerable<Employee> Un() => Active().Where(e => e.ManagerId == null && !e.IsGm && !e.IsPm);
     /// <summary>Reference kids(): every employee whose manager is this one.</summary>
-    private List<Employee> Kids(string id) => _emps.Where(e => e.ManagerId == id).ToList();
+    private List<Employee> Kids(int id) => _emps.Where(e => e.ManagerId == id).ToList();
 
     private string Band(string cls, string target) =>
         _did != null && _over == target && _overCard == null ? cls + (_overOk ? " tgt" : " bad") : cls;
@@ -95,7 +95,7 @@ else
         var c = _col.Contains(e.Id);
         var isGm = e.ManagerId == null && e.IsGm;
         var isPm = e.ManagerId == null && e.IsPm;
-        var target = isGm ? EmployeeService.ToPm : e.Id;
+        var target = isGm ? EmployeeService.ToPm : e.Code;
         var cls = "oc tc" + (Access.MeEmp() == e.Id ? " sel" : "") + (_did == e.Id ? " drag" : "")
                   + (_did != null && _overCard == e.Id ? (_overOk ? " tgt" : " bad") : "");
         <div class="@cls" style="--oc:@Ui.Pcol(e.Id)" data-oid="@e.Id" draggable="@(Access.IsAdmin() ? "true" : "false")"
@@ -115,9 +115,9 @@ else
         </div>
     };
 
-    private void Toggle(string id) { if (!_col.Remove(id)) _col.Add(id); }
+    private void Toggle(int id) { if (!_col.Remove(id)) _col.Add(id); }
 
-    private void Start(string id)
+    private void Start(int id)
     {
         if (!Access.IsAdmin()) return;
         _did = id;
@@ -127,27 +127,27 @@ else
 
     private void End() { _did = null; _over = null; _overCard = null; _hint = null; }
 
-    private void Over(string target, string? card)
+    private void Over(string target, int? card)
     {
         if (_did == null) return;
         _over = target; _overCard = card;
-        var why = EmployeeService.MoveProblem(_emps, _did, target);
+        var why = EmployeeService.MoveProblem(_emps, _did.Value, target);
         _overOk = why == null;
-        _hint = why ?? $"{Emp(_did)?.Name} → {EmployeeService.Describe(target, Emp)}";
+        _hint = why ?? $"{Emp(_did)?.Name} → {EmployeeService.Describe(target, c => _emps.FirstOrDefault(x => x.Code == c))}";
     }
 
     private async Task Drop(string target)
     {
         var id = _did;
         End();
-        if (id == null || EmployeeService.MoveProblem(_emps, id, target) != null) return;
+        if (id == null || EmployeeService.MoveProblem(_emps, id.Value, target) != null) return;
         string? msg = null;
-        await Run(async () => msg = await Emps.MoveAsync(id, target));
+        await Run(async () => msg = await Emps.MoveAsync(id.Value, target));
         if (msg != null)
         {
             Toaster?.Show(msg);
             var m = Emp(id)?.ManagerId; // reference: expand the new chain
-            for (var g = 0; m != null && g < 30; g++) { _col.Remove(m); m = Emp(m)?.ManagerId; }
+            for (var g = 0; m != null && g < 30; g++) { _col.Remove(m.Value); m = Emp(m)?.ManagerId; }
         }
     }
 }

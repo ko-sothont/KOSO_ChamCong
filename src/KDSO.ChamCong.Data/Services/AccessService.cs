@@ -41,10 +41,10 @@ public sealed class VnClock(TimeProvider time)
 public sealed class AccessService(AppDbContext db, IUserContext user, VnClock clock)
 {
     private bool _loaded;
-    private string? _me;
+    private int? _me;
     private bool _owner;
     private string? _email;
-    private Dictionary<string, Employee> _emps = new();
+    private Dictionary<int, Employee> _emps = new();
 
     public VnClock Clock => clock;
 
@@ -62,43 +62,47 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
         var p = await user.GetUserAsync();
         _email = p.FindFirstValue(ClaimTypes.Email) ?? p.Identity?.Name;
         Guid? uid = Guid.TryParse(p.FindFirstValue(ClaimTypes.NameIdentifier), out var g) ? g : null;
-        _emps = await db.Employees.AsNoTracking().Include(e => e.Exit).Include(e => e.Pauses).ToDictionaryAsync(e => e.Id);
+        _emps = await db.Employees.AsNoTracking().Include(e => e.Pauses).ToDictionaryAsync(e => e.Id);
+        int? linked = uid == null ? null : await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.UserId).FirstOrDefaultAsync();
         _owner = _email != null && await db.Owners.AnyAsync(o => o.Email == _email.ToLower());
         var today = clock.Today;
         _me = p.Identity?.IsAuthenticated == true
             ? _emps.Values.FirstOrDefault(e =>
-                (uid != null && e.AuthUserId == uid || _email != null && string.Equals(e.Email, _email, StringComparison.OrdinalIgnoreCase))
-                && !(e.Exit != null && e.Exit.LastDay < today))?.Id
+                (linked != null && e.Id == linked || _email != null && string.Equals(e.Email, _email, StringComparison.OrdinalIgnoreCase))
+                && e.Status != UserStatus.Locked && !e.IsLeftOn(today))?.Id
             : null;
         _loaded = true;
     }
 
     private void Need() { if (!_loaded) throw new InvalidOperationException("Call LoadAsync first."); }
 
-    public IReadOnlyDictionary<string, Employee> Employees { get { Need(); return _emps; } }
-    public Employee? Emp(string? id) => id != null && Employees.TryGetValue(id, out var e) ? e : null;
+    public IReadOnlyDictionary<int, Employee> Employees { get { Need(); return _emps; } }
+    public Employee? Emp(int? id) => id != null && Employees.TryGetValue(id.Value, out var e) ? e : null;
 
-    public string? MeEmp() { Need(); return _me; }
+    /// <summary>Display code (NV001) of an employee id; used in history text instead of numeric ids.</summary>
+    public string CodeOf(int? id) => Emp(id)?.Code ?? "";
+
+    public int? MeEmp() { Need(); return _me; }
     public string? Email { get { Need(); return _email; } }
     public bool IsOwner() { Need(); return _owner; }
     public bool IsAdmin() => IsOwner() || Emp(MeEmp())?.IsAdmin == true;
     public bool IsMember() => IsOwner() || MeEmp() != null;
 
-    public bool IsLeft(string id, DateTime? day = null)
+    public bool IsLeft(int id, DateTime? day = null)
     {
         var e = Emp(id);
-        return e == null || e.Exit != null && (day ?? clock.Today) > e.Exit.LastDay;
+        return e == null || e.IsLeftOn(day ?? clock.Today);
     }
 
-    public EmployeePause? PauseOn(string id, DateTime day) =>
+    public EmployeePause? PauseOn(int id, DateTime day) =>
         Emp(id)?.Pauses.FirstOrDefault(p => day >= p.FromDate && ((p.EndedOn ?? p.ToDate) is not { } end || day < end));
 
     /// <summary>Reference isGM: general manager flag and no manager.</summary>
-    public bool IsGm(string id) { var e = Emp(id); return e != null && e.ManagerId == null && e.IsGm; }
-    public bool IsPm(string id) { var e = Emp(id); return e != null && e.ManagerId == null && e.IsPm; }
+    public bool IsGm(int id) { var e = Emp(id); return e != null && e.ManagerId == null && e.IsGm; }
+    public bool IsPm(int id) { var e = Emp(id); return e != null && e.ManagerId == null && e.IsPm; }
 
     /// <summary>Reference seniors(): general managers who have not left.</summary>
-    public IReadOnlyList<string> Seniors() =>
+    public IReadOnlyList<int> Seniors() =>
         Employees.Values.Where(e => e.ManagerId == null && e.IsGm && !IsLeft(e.Id)).OrderBy(e => e.Sort).Select(e => e.Id).ToList();
 
     public bool IsSenior() => MeEmp() is { } me && Seniors().Contains(me);
@@ -107,24 +111,24 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     public bool Full() => IsAdmin() || IsSenior();
 
     /// <summary>Managers above an employee, nearest first (reference chainUp).</summary>
-    public IReadOnlyList<string> ChainUp(string id)
+    public IReadOnlyList<int> ChainUp(int id)
     {
-        var list = new List<string>();
+        var list = new List<int>();
         var m = Emp(id)?.ManagerId;
         var guard = 0;
         while (m != null && Emp(m) != null && guard++ < 30 && m != id)
         {
-            list.Add(m);
+            list.Add(m.Value);
             m = Emp(m)!.ManagerId;
         }
         return list;
     }
 
-    public bool Manages(string target) => MeEmp() is { } me && (ChainUp(target).Contains(me) || IsSenior());
+    public bool Manages(int target) => MeEmp() is { } me && (ChainUp(target).Contains(me) || IsSenior());
     public bool ManagesAnyone() => MeEmp() is { } me && Employees.Values.Any(e => ChainUp(e.Id).Contains(me));
 
     /// <summary>Reference vis().</summary>
-    public bool CanViewEmp(string target) => Full() || MeEmp() is { } me && (target == me || ChainUp(target).Contains(me));
+    public bool CanViewEmp(int target) => Full() || MeEmp() is { } me && (target == me || ChainUp(target).Contains(me));
 
     public IReadOnlyList<Employee> VisibleEmployees() =>
         Employees.Values.Where(e => CanViewEmp(e.Id)).OrderBy(e => e.Sort).ThenBy(e => e.Id).ToList();
@@ -148,17 +152,17 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
         try
         {
             var me = MeEmp();
-            var projects = (await db.ProjectManagers.AsNoTracking().ToListAsync())
-                .GroupBy(x => x.ProjectId).Select(g => (g.Key, (IEnumerable<string>)g.Select(x => x.EmployeeId).ToList())).ToList();
+            var projects = (await db.Members.AsNoTracking().Where(m => m.RoleId == AppRoles.ProjectManager).ToListAsync())
+                .GroupBy(x => x.ProjectId).Select(g => (g.Key, (IEnumerable<int>)g.Select(x => x.UserId).ToList())).ToList();
             var tasks = (await db.Tasks.AsNoTracking().Select(t => new { t.ProjectId, Who = t.Assignees.Select(a => a.EmployeeId).ToList() }).ToListAsync())
-                .Select(t => (t.ProjectId, (IEnumerable<string>)t.Who)).ToList();
+                .Select(t => (t.ProjectId, (IEnumerable<int>)t.Who)).ToList();
             var allocs = (await db.TimeAllocations.AsNoTracking().Where(a => a.ProjectId != null)
                     .Select(a => new { a.EmployeeId, a.ProjectId }).Distinct().ToListAsync())
                 .Select(a => (a.EmployeeId, a.ProjectId)).ToList();
             var refs = allocs.ToList();
             if (me != null)
                 refs.AddRange((await db.OtRequests.AsNoTracking().Where(o => o.EmployeeId == me && o.ProjectId != null)
-                    .Select(o => o.ProjectId).Distinct().ToListAsync()).Select(p => (me, p)));
+                    .Select(o => o.ProjectId).Distinct().ToListAsync()).Select(p => (me.Value, p)));
             var mine = ProjectScope.MyProjectsOf(me, projects, tasks, refs);
             return new ProjectScope(Full(), me, mine, CanViewEmp, ProjectScope.MatesOf(mine, projects, tasks, allocs));
         }
@@ -166,10 +170,10 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     }
 
     /// <summary>Reference myProj(): projects the signed-in user takes part in.</summary>
-    public async Task<IReadOnlySet<string>> MyProjectsAsync() => (HashSet<string>)(await ProjectScopeAsync()).MyProjects;
+    public async Task<IReadOnlySet<int>> MyProjectsAsync() => (HashSet<int>)(await ProjectScopeAsync()).MyProjects;
 
     /// <summary>Reference seeP.</summary>
-    public async Task<bool> SeeProjectAsync(string? projectId) => (await ProjectScopeAsync()).SeeProject(projectId);
+    public async Task<bool> SeeProjectAsync(int? projectId) => (await ProjectScopeAsync()).SeeProject(projectId);
 
     /// <summary>Reference seeT.</summary>
     public async Task<bool> SeeTaskAsync(TaskItem t) => (await ProjectScopeAsync()).SeeTask(t);
@@ -179,7 +183,7 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     /// month ('auto'), and (schema month_locked) once the month is closed; unless the Admin reopened it for this
     /// employee and the reopen is still running (today &lt;= until_date, not closed early with "Đóng ngay").
     /// </summary>
-    public async Task<bool> MonthLockedAsync(string empId, DateTime day)
+    public async Task<bool> MonthLockedAsync(int empId, DateTime day)
     {
         await _gate.WaitAsync();
         try
@@ -193,27 +197,27 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     }
 
     /// <summary>Reference subInfo for one employee and month.</summary>
-    public async Task<SubState> SubStateAsync(string empId, string ym)
+    public async Task<SubState> SubStateAsync(int empId, string ym)
     {
         await _gate.WaitAsync();
         try { return await SubStateCoreAsync(empId, ym); } finally { _gate.Release(); }
     }
 
     /// <summary>The running reopen of an employee's month (not expired, not closed early), or null.</summary>
-    public async Task<MonthReopen?> ActiveReopenAsync(string empId, string ym)
+    public async Task<MonthReopen?> ActiveReopenAsync(int empId, string ym)
     {
         await _gate.WaitAsync();
         try { return await ActiveReopenCoreAsync(empId, ym); } finally { _gate.Release(); }
     }
 
-    private async Task<MonthReopen?> ActiveReopenCoreAsync(string empId, string ym)
+    private async Task<MonthReopen?> ActiveReopenCoreAsync(int empId, string ym)
     {
         var today = clock.Today;
         var ro = await db.MonthReopens.AsNoTracking().FirstOrDefaultAsync(r => r.EmployeeId == empId && r.Ym == ym);
         return ro != null && ro.ClosedEarlyAt == null && today <= ro.UntilDate ? ro : null;
     }
 
-    private async Task<SubState> SubStateCoreAsync(string empId, string ym)
+    private async Task<SubState> SubStateCoreAsync(int empId, string ym)
     {
         var ro = await ActiveReopenCoreAsync(empId, ym);
         var sub = await db.MonthSubmissions.AsNoTracking().FirstOrDefaultAsync(s => s.EmployeeId == empId && s.Ym == ym);

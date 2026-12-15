@@ -21,7 +21,7 @@
             <div class="ua"><b>@Fmt.Num(_page.Unallocated.Sum(x => x.Hours)) giờ chưa phân bổ</b> trong tháng, ở @_page.Unallocated.Count ngày công. Bấm để phân bổ:<br>
                 @foreach (var x in _page.Unallocated.Take(16))
                 {
-                    <button class="ghost" @onclick='() => Nav.NavigateTo($"/bang-cong?e={x.EmpId}|{x.Day:yyyy-MM-dd}")'>@(Access.Emp(x.EmpId)?.Name) · @Fmt.Dm(x.Day) · @(Fmt.Num(x.Hours))h</button>
+                    <button class="ghost" @onclick='() => Nav.NavigateTo($"/bang-cong?e={Access.Emp(x.EmpId)?.Code}|{x.Day:yyyy-MM-dd}")'>@(Access.Emp(x.EmpId)?.Name) · @Fmt.Dm(x.Day) · @(Fmt.Num(x.Hours))h</button>
                 }
             </div>
         }
@@ -36,7 +36,7 @@
                 if (p.Real) meta.Add("Nắm chính: " + Names(p.Managers));
                 <details class="prj" @key="p.Id">
                     <summary>
-                        <div><b>@(p.Id != "" ? p.Id + " · " + p.Name : p.Name)</b><small>@string.Join(" · ", meta)@if (p.TaskOverdue > 0) {<text> · </text><span style="color:var(--red);font-weight:700">@p.TaskOverdue việc quá hạn</span>}</small></div>
+                        <div><b>@(p.Real ? p.Code + " · " + p.Name : p.Name)</b><small>@string.Join(" · ", meta)@if (p.TaskOverdue > 0) {<text> · </text><span style="color:var(--red);font-weight:700">@p.TaskOverdue việc quá hạn</span>}</small></div>
                         <div class="n"><b>@Fmt.Num(p.MonthHours)</b><small>giờ tháng này</small></div>
                         <div class="n"><b>@p.People.Count</b><small>người</small></div>
                         <div class="n hide"><b>@Fmt.Num(p.Used)</b><small>tổng giờ</small></div>
@@ -57,7 +57,7 @@
                                 <tbody>
                                     @foreach (var (id, cats) in p.People)
                                     {
-                                        <tr><td>@(Access.Emp(id)?.Name ?? id)</td>
+                                        <tr><td>@(Access.Emp(id)?.Name ?? "")</td>
                                             @foreach (var c in p.Cats) { <td>@(cats.TryGetValue(c, out var h) && h != 0 ? Fmt.Num(h) : "")</td> }
                                             <td><b>@Fmt.Num(cats.Values.Sum())</b></td></tr>
                                     }
@@ -78,7 +78,7 @@
                                 </div>
                             }
                             <div class="pedit">
-                                <button class="ghost free" @onclick='() => Nav.NavigateTo("/cong-viec?p=" + Uri.EscapeDataString(p.Id))'>Mở bảng việc · @(p.TaskCount - p.TaskDone) việc mở@(p.TaskOverdue > 0 ? $", {p.TaskOverdue} quá hạn" : "")</button>
+                                <button class="ghost free" @onclick='() => Nav.NavigateTo("/cong-viec?p=" + Uri.EscapeDataString(p.Code))'>Mở bảng việc · @(p.TaskCount - p.TaskDone) việc mở@(p.TaskOverdue > 0 ? $", {p.TaskOverdue} quá hạn" : "")</button>
                                 <select aria-label="Trạng thái" disabled="@(!_admin)" value="@p.Status" @onchange="ev => SetStatus(p.Id, ev)">
                                     @foreach (var (v, l) in TaskRules.ProjectStatus) { <option value="@v" selected="@(p.Status == v)">@l</option> }
                                 </select>
@@ -113,7 +113,7 @@
     private DateTime _month;
     private ProjectPage? _page;
     private bool _admin;
-    private string? _delAsk;
+    private int? _delAsk;
     private string _csv = "", _csvMsg = "";
     private NewProject _new = new();
 
@@ -136,26 +136,26 @@
 
     private Task Move(int k) => Guard(() => { _month = _month.AddMonths(k); return ReloadAsync(); });
 
-    private string Names(IEnumerable<string> ids)
+    private string Names(IEnumerable<int> ids)
     {
         var n = ids.Select(id => Access.Emp(id)?.Name).Where(x => x != null).ToList();
         return n.Count > 0 ? string.Join(", ", n) : "chưa có";
     }
 
-    private async Task SetPm(string pid, string eid, ChangeEventArgs e)
+    private async Task SetPm(int pid, int eid, ChangeEventArgs e)
     {
         string? msg = null;
         await Run(async () => msg = await Proj.SetManagerAsync(pid, eid, e.Value is true));
         if (msg != null) Toaster?.Show(msg);
     }
 
-    private Task SetStatus(string pid, ChangeEventArgs e) =>
+    private Task SetStatus(int pid, ChangeEventArgs e) =>
         Run(() => Proj.SetStatusAsync(pid, e.Value?.ToString() ?? "active"), "Đã cập nhật trạng thái dự án");
 
-    private Task SetBudget(string pid, ChangeEventArgs e) =>
+    private Task SetBudget(int pid, ChangeEventArgs e) =>
         Run(() => Proj.SetBudgetAsync(pid, decimal.TryParse(e.Value?.ToString(), System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out var b) ? b : 0), "Đã cập nhật ngân sách");
 
-    private async Task Delete(string pid)
+    private async Task Delete(int pid)
     {
         if (_delAsk != pid)
         {

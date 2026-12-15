@@ -127,7 +127,7 @@ else
     {
         var q = _q.Trim();
         return _rows.Where(r => _filter == null || r.State == _filter)
-            .Where(r => q == "" || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || r.EmpId.Contains(q, StringComparison.OrdinalIgnoreCase)
+            .Where(r => q == "" || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || (Access.Emp(r.EmpId)?.Code ?? "").Contains(q, StringComparison.OrdinalIgnoreCase)
                         || (r.Email ?? "").Contains(q, StringComparison.OrdinalIgnoreCase))
             .ToList();
     }

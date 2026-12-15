@@ -109,9 +109,9 @@
     [Parameter] public IReadOnlyList<SubRow>? All { get; set; }
     [Parameter] public EventCallback<bool> OnSubmit { get; set; }
     [Parameter] public EventCallback<DateTime> OnRemind { get; set; }
-    [Parameter] public EventCallback<string> OnSheet { get; set; }
-    [Parameter] public EventCallback<string> OnReopen { get; set; }
-    [Parameter] public EventCallback<string> OnRoClose { get; set; }
+    [Parameter] public EventCallback<int> OnSheet { get; set; }
+    [Parameter] public EventCallback<int> OnReopen { get; set; }
+    [Parameter] public EventCallback<int> OnRoClose { get; set; }
 
     private bool _ck;
     private string _ym = "";

@@ -5,7 +5,7 @@ namespace KDSO.ChamCong.Core.Entities;
 /// <summary>Table attendance, PK (employee_id, work_date).</summary>
 public class Attendance
 {
-    public string EmployeeId { get; set; } = "";
+    public int EmployeeId { get; set; }
     public DateTime WorkDate { get; set; }
     public TimeSpan? CheckIn { get; set; }
     public TimeSpan? CheckOut { get; set; }
@@ -20,7 +20,7 @@ public class Attendance
     /// <summary>JSON {at,by,from} when staff edits a reopened month.</summary>
     public string? StaffEdit { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
-    public string? UpdatedBy { get; set; }
+    public int? UpdatedBy { get; set; }
 
     public OtRequest? Ot { get; set; }
 }
@@ -29,7 +29,7 @@ public class Attendance
 public class AttendanceAdjustment
 {
     public Guid Id { get; set; }
-    public string EmployeeId { get; set; } = "";
+    public int EmployeeId { get; set; }
     public DateTime WorkDate { get; set; }
     /// <summary>'edit' | 'proxy'</summary>
     public string Kind { get; set; } = "edit";
@@ -37,7 +37,7 @@ public class AttendanceAdjustment
     public string? ToText { get; set; }
     public string Reason { get; set; } = "";
     /// <summary>null = owner.</summary>
-    public string? ByEmp { get; set; }
+    public int? ByEmp { get; set; }
     public DateTimeOffset At { get; set; }
 }
 
@@ -45,9 +45,9 @@ public class AttendanceAdjustment
 public class TimeAllocation
 {
     public Guid Id { get; set; }
-    public string EmployeeId { get; set; } = "";
+    public int EmployeeId { get; set; }
     public DateTime WorkDate { get; set; }
-    public string? ProjectId { get; set; }
+    public int? ProjectId { get; set; }
     public string? Category { get; set; }
     public decimal Hours { get; set; }
 }
@@ -55,12 +55,12 @@ public class TimeAllocation
 /// <summary>Table ot_requests, PK (employee_id, work_date).</summary>
 public class OtRequest
 {
-    public string EmployeeId { get; set; } = "";
+    public int EmployeeId { get; set; }
     public DateTime WorkDate { get; set; }
     public TimeSpan FromTime { get; set; }
     public TimeSpan ToTime { get; set; }
-    public string? ProjectId { get; set; }
-    public string? ApproverId { get; set; }
+    public int? ProjectId { get; set; }
+    public int? ApproverId { get; set; }
     public string? Reason { get; set; }
     public DateTimeOffset RequestedAt { get; set; }
     public DateTimeOffset? RemindedAt { get; set; }
@@ -68,7 +68,7 @@ public class OtRequest
     public string Status { get; set; } = "wait";
     /// <summary>'pay' | 'bank'</summary>
     public string PayMode { get; set; } = "pay";
-    public string? DecidedBy { get; set; }
+    public int? DecidedBy { get; set; }
     public string? DecidedAs { get; set; }
     public DateTimeOffset? DecidedAt { get; set; }
 }
@@ -77,7 +77,7 @@ public class OtRequest
 public class LeaveRequest
 {
     public Guid Id { get; set; }
-    public string EmployeeId { get; set; } = "";
+    public int EmployeeId { get; set; }
     public string TypeCode { get; set; } = "";
     public DateTime FromDate { get; set; }
     public DateTime ToDate { get; set; }
@@ -89,10 +89,10 @@ public class LeaveRequest
     public string? Reason { get; set; }
     /// <summary>'wait' | 'ok' | 'no' | 'revoked'</summary>
     public string Status { get; set; } = "wait";
-    public string? ApproverId { get; set; }
-    public string? CreatedBy { get; set; }
+    public int? ApproverId { get; set; }
+    public int? CreatedBy { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
-    public string? DecidedBy { get; set; }
+    public int? DecidedBy { get; set; }
     public string? DecidedAs { get; set; }
     public DateTimeOffset? DecidedAt { get; set; }
     public string? DecidedReason { get; set; }

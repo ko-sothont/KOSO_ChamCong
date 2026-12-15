@@ -6,7 +6,7 @@
     var si = V.St;
     var otNet = s.NetOt;
     <h3>Bảng công tháng @int.Parse(V.Ym[5..7])/@V.Ym[..4] · @e.Name</h3>
-    <div class="tsh"><span>Mã <b>@e.Id</b></span>
+    <div class="tsh"><span>Mã <b>@e.Code</b></span>
         @if (!string.IsNullOrEmpty(e.JobTitle)) { <span>Chức danh <b>@e.JobTitle</b></span> }
         @if (!string.IsNullOrEmpty(e.Dept)) { <span>Bộ phận <b>@e.Dept</b></span> }
         <span>Trạng thái <b>@MonthCloseRules.StateNames[si.St]</b>@if (V.Sub != null) {<text> · gửi lúc </text><b>@Ict(V.Sub.SubmittedAt).ToString("HH:mm dd/MM/yyyy", Inv)</b>} else if (si.St == "auto") {<text> · hệ thống tự gửi sau @Fmt.Dm(si.Dl)</text>}</span>

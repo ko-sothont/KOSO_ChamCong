@@ -19,7 +19,7 @@ public sealed class DataBrowserService(AppDbContext db, AccessService access)
     /// <summary>The ERD tables plus the login accounts table.</summary>
     public static readonly string[] Tables = [.. AppDbContext.ErdTables, "data_edits", "AspNetUsers"];
 
-    private static readonly Regex Secret = new("hash|stamp|token|secret", RegexOptions.IgnoreCase);
+    private static readonly Regex Secret = new("hash|stamp|token|secret|salt|password", RegexOptions.IgnoreCase);
 
     public async Task<IReadOnlyList<TableInfo>> TablesAsync()
     {

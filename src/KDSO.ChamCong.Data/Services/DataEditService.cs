@@ -25,7 +25,7 @@ public sealed class DataEditService(AppDbContext db, AccessService access, Chang
     /// <summary>Tables that can be edited: the ERD tables (not login accounts, not the edit log itself).</summary>
     public static readonly string[] Editable = AppDbContext.ErdTables;
 
-    private static readonly Regex Secret = new("hash|stamp|token|secret", RegexOptions.IgnoreCase);
+    private static readonly Regex Secret = new("hash|stamp|token|secret|salt|password", RegexOptions.IgnoreCase);
     private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
     private static readonly JsonSerializerOptions Json = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
@@ -146,7 +146,7 @@ public sealed class DataEditService(AppDbContext db, AccessService access, Chang
         }
         // Open pages reload; employees also refreshes permissions and tabs.
         notifier.Publish(new ChangeEvent(table, null, null));
-        if (table is "employees" or "employee_exits" or "employee_pauses" or "owners") notifier.Publish(new ChangeEvent("employees", null, null));
+        if (table is "users" or "employee_profiles" or "employee_pauses" or "owners" or "members") notifier.Publish(new ChangeEvent("employees", null, null));
     }
 
     private static string Explain(SqlException ex) => ex.Number switch

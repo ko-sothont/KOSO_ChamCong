@@ -36,7 +36,7 @@
             var r = _mine.Rec; var c = _mine.Calc;
             <article class="card s-@CardState(r, c)">
                 <span class="tag">@CardTag(r, c)</span>
-                <div class="who"><b>@_mine.Emp.Name</b><span>@_mine.Emp.Id · @(_mine.Emp.JobTitle ?? _mine.Emp.Dept ?? "—")</span></div>
+                <div class="who"><b>@_mine.Emp.Name</b><span>@_mine.Emp.Code · @(_mine.Emp.JobTitle ?? _mine.Emp.Dept ?? "—")</span></div>
                 <div class="stamps">
                     <div><small>Vào</small><span class="t @(r?.CheckIn != null ? (c?.Late > 0 ? "red" : "") : "no")">@(r?.CheckIn != null ? Fmt.Hm(r.CheckIn) : "--:--")</span></div>
                     <div><small>Ra</small><span class="t @(r?.CheckOut != null ? "" : "no")">@(r?.CheckOut != null ? Fmt.Hm(r.CheckOut) : "--:--")</span></div>
@@ -67,7 +67,7 @@
             <tbody>
                 @foreach (var x in _team)
                 {
-                    <tr><td>@x.Emp.Name <small style="color:var(--mute)">@x.Emp.Id</small></td>
+                    <tr><td>@x.Emp.Name <small style="color:var(--mute)">@x.Emp.Code</small></td>
                         <td class="t">@Fmt.Hm(x.Rec?.CheckIn)</td><td class="t">@Fmt.Hm(x.Rec?.CheckOut)</td>
                         <td>@CardTag(x.Rec, x.Calc)</td></tr>
                 }
@@ -108,7 +108,7 @@
 </form></dialog>
 
 @code {
-    private string? _me;
+    private int? _me;
     private (Employee Emp, Attendance? Rec, DayResult? Calc) _mine;
     private List<(Employee Emp, Attendance? Rec, DayResult? Calc)> _team = [];
     private int _kIn, _kLate, _kNot, _kP, _otMin = 30;
@@ -120,7 +120,7 @@
 
     private sealed class ProxyForm
     {
-        public string Emp { get; set; } = "";
+        public int Emp { get; set; }
         public DateTime Day { get; set; }
         public string Act { get; set; } = "both";
         public TimeOnly In { get; set; } = new(8, 0);
@@ -179,7 +179,7 @@
         var me = Access.MeEmp();
         if (me == null || _ctx == null) return;
         var day = Access.Clock.Today;
-        var rec = await Att.GetDayAsync(me, day);
+        var rec = await Att.GetDayAsync(me.Value, day);
         if (rec?.CheckOut is not { } outAt || rec.CheckIn is not { } inAt) return;
         if (rec.Ot is { } o && o.ToTime >= outAt) return; // already filed up to the check-out
         var sh = AttendanceRules.Shift(day, _ctx);
@@ -202,7 +202,7 @@
         if (me == null || _ctx == null || !_ctx.LeaveTypes.Values.Any(t => t.Negative && t.Active)) return;
         var day = Access.Clock.Today;
         var sh = AttendanceRules.Shift(day, _ctx);
-        var rec = await Att.GetDayAsync(me, day);
+        var rec = await Att.GetDayAsync(me.Value, day);
         if (sh == null || rec?.CheckOut is not { } outAt || rec.CheckIn == null || !string.IsNullOrEmpty(rec.Status)) return;
         if (outAt.TotalMinutes >= sh.End) return;
         var c = AttendanceRules.Calc(AttendanceService.ToInput(rec), day, _ctx);
@@ -229,7 +229,7 @@
     private async Task OpenProxy()
     {
         Error = null;
-        _px = new ProxyForm { Day = Access.Clock.Today, Emp = _proxyEmps.FirstOrDefault()?.Id ?? "" };
+        _px = new ProxyForm { Day = Access.Clock.Today, Emp = _proxyEmps.FirstOrDefault()?.Id ?? 0 };
         var now = Access.Clock.TimeOfDay;
         _px.In = TimeOnly.FromTimeSpan(_ctx!.Settings.WorkStart);
         _px.Out = TimeOnly.FromTimeSpan(now > _ctx.Settings.WorkStart ? now : _ctx.Settings.WorkEnd);

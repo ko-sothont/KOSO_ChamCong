@@ -23,7 +23,7 @@ else
             @foreach (var e in Shown())
             {
                 var st = Access.IsLeft(e.Id) ? "Nghỉ việc" : Access.PauseOn(e.Id, Access.Clock.Today) != null ? "Tạm nghỉ" : "Đang làm";
-                <tr><td>@e.Id</td><td><b>@e.Name</b></td><td>@e.Email</td><td>@e.JobTitle</td><td>@(Access.Emp(e.ManagerId)?.Name)</td>
+                <tr><td>@e.Code</td><td><b>@e.Name</b></td><td>@e.Email</td><td>@e.JobTitle</td><td>@(Access.Emp(e.ManagerId)?.Name)</td>
                     <td>@string.Join(", ", new[] { e.IsAdmin ? "Admin" : null, e.IsGm ? "Quản lý chung" : null, e.IsPm ? "PM" : null }.Where(x => x != null))</td>
                     <td><span class="esb @(st == "Nghỉ việc" ? "left" : st == "Tạm nghỉ" ? "pause" : "")">@st</span></td>
                     <td>@_acc.GetValueOrDefault(e.Id)</td>
@@ -35,12 +35,12 @@ else
 </div></section>
 
 <dialog id="edlg" class="wide"><form class="lf ef" @onsubmit="Save" @onsubmit:preventDefault novalidate>
-    <h3>@(_f.IsNew ? "Thêm nhân viên mới" : "Sửa nhân viên " + _f.Id)</h3>
-    <div class="row"><label>Mã nhân viên<input @bind="_f.Id" disabled="@(!_f.IsNew)" required /></label><label>Họ tên<input @bind="_f.Name" required /></label></div>
+    <h3>@(_f.IsNew ? "Thêm nhân viên mới" : "Sửa nhân viên " + _f.Code)</h3>
+    <div class="row"><label>Mã nhân viên<input @bind="_f.Code" disabled="@(!_f.IsNew)" required /></label><label>Họ tên<input @bind="_f.Name" required /></label></div>
     <div class="row"><label>Email<input type="email" @bind="_f.Email" /></label><label>Điện thoại<input @bind="_f.Phone" /></label></div>
     <div class="row"><label>Ngày sinh<input type="date" @bind="_f.Dob" /></label><label>Phòng ban<input @bind="_f.Dept" /></label></div>
     <div class="row"><label>Chức danh<select @bind="_f.JobTitle"><option value="">—</option>@foreach (var t in _titles) {<option value="@t">@t</option>}</select></label>
-        <label>Quản lý trực tiếp<select @bind="_f.ManagerId"><option value="">— Không có —</option>@foreach (var m in _list.Where(x => x.Id != _f.Id && !Access.IsLeft(x.Id))) {<option value="@m.Id">@m.Name · @m.Id</option>}</select></label></div>
+        <label>Quản lý trực tiếp<select @bind="_f.ManagerId"><option value="">— Không có —</option>@foreach (var m in _list.Where(x => (_f.IsNew || x.Id != _f.Id) && !Access.IsLeft(x.Id))) {<option value="@m.Id">@m.Name · @m.Code</option>}</select></label></div>
     <div class="row"><label>Ngày vào công ty<input type="date" @bind="_f.JoinDate" /></label><label>Loại hợp đồng<input @bind="_f.ContractType" placeholder="Thử việc, 1 năm, không thời hạn…" /></label></div>
     <div class="row"><label>Ngày ký<input type="date" @bind="_f.ContractSigned" /></label><label>Ngày hết hạn<input type="date" @bind="_f.ContractEnd" /></label></div>
     <div class="ltypes">
@@ -86,7 +86,7 @@ else
 
 @code {
     private IReadOnlyList<Employee> _list = [];
-    private IReadOnlyDictionary<string, string> _acc = new Dictionary<string, string>();
+    private IReadOnlyDictionary<int, string> _acc = new Dictionary<int, string>();
     private IReadOnlyList<EmployeeHistory> _hist = [];
     private List<string> _titles = [];
     private EmployeeForm _f = new();
@@ -109,7 +109,7 @@ else
     }
 
     private List<Employee> Shown() => _list.Where(e => _q == "" ||
-        $"{e.Id} {e.Name} {e.Phone} {e.JobTitle} {e.Email}".Contains(_q, StringComparison.OrdinalIgnoreCase)).ToList();
+        $"{e.Code} {e.Name} {e.Phone} {e.JobTitle} {e.Email}".Contains(_q, StringComparison.OrdinalIgnoreCase)).ToList();
 
     private static string HistText(string json)
     {
@@ -127,7 +127,7 @@ else
     private async Task OpenNewCore()
     {
         Error = null; _code = null; _showExit = false; _hist = [];
-        _f = new EmployeeForm { IsNew = true, Id = await Emps.NextIdAsync(), JoinDate = Access.Clock.Today };
+        _f = new EmployeeForm { IsNew = true, Code = await Emps.NextCodeAsync(), JoinDate = Access.Clock.Today };
         await ShowDialog("edlg");
     }
 

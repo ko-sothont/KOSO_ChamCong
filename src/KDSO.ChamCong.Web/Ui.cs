@@ -14,6 +14,7 @@ public static class Ui
     }
 
     /// <summary>Reference pcol: stable colour per id.</summary>
+    public static string Pcol(int? id) => Pcol(id?.ToString(System.Globalization.CultureInfo.InvariantCulture));
     public static string Pcol(string? id) => string.IsNullOrEmpty(id) ? "#7d8a93" : Pal[Hash(id) % Pal.Length];
 
     /// <summary>Reference ini: initials from the last two words.</summary>

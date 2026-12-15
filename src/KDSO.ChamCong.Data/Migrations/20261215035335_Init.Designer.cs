@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace KDSO.ChamCong.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261211015100_AccountLastLogin")]
-    partial class AccountLastLogin
+    [Migration("20261215035335_Init")]
+    partial class Init
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -27,10 +27,9 @@ namespace KDSO.ChamCong.Data.Migrations
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Attendance", b =>
                 {
-                    b.Property<string>("EmployeeId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<DateTime>("WorkDate")
                         .HasColumnType("date")
@@ -44,6 +43,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("time")
                         .HasColumnName("check_out");
 
+                    b.Property<TimeSpan?>("LeaveFrom")
+                        .HasColumnType("time")
+                        .HasColumnName("leave_from");
+
                     b.Property<Guid?>("LeaveId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("leave_id");
@@ -52,6 +55,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)")
                         .HasColumnName("leave_part");
+
+                    b.Property<TimeSpan?>("LeaveTo")
+                        .HasColumnType("time")
+                        .HasColumnName("leave_to");
 
                     b.Property<string>("Note")
                         .HasColumnType("nvarchar(max)")
@@ -72,20 +79,21 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("updated_at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("UpdatedBy")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("UpdatedBy")
+                        .HasColumnType("int")
                         .HasColumnName("updated_by");
 
                     b.HasKey("EmployeeId", "WorkDate");
 
                     b.HasIndex("LeaveId");
 
+                    b.HasIndex("UpdatedBy");
+
                     b.HasIndex("WorkDate");
 
                     b.ToTable("attendance", null, t =>
                         {
-                            t.HasCheckConstraint("ck_attendance_leave_part", "leave_part in ('full','am','pm','half')");
+                            t.HasCheckConstraint("ck_attendance_leave_part", "leave_part in ('full','am','pm','half','hours')");
                         });
                 });
 
@@ -102,16 +110,13 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("ByEmp")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ByEmp")
+                        .HasColumnType("int")
                         .HasColumnName("by_emp");
 
-                    b.Property<string>("EmployeeId")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<string>("FromText")
                         .HasColumnType("nvarchar(max)")
@@ -137,6 +142,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("work_date");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ByEmp");
 
                     b.HasIndex("EmployeeId", "WorkDate");
 
@@ -289,9 +296,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("by_email");
 
-                    b.Property<string>("ByEmp")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ByEmp")
+                        .HasColumnType("int")
                         .HasColumnName("by_emp");
 
                     b.Property<string>("Changes")
@@ -313,6 +319,8 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ByEmp");
+
                     b.HasIndex("TableName", "At");
 
                     b.ToTable("data_edits", null, t =>
@@ -323,14 +331,18 @@ namespace KDSO.ChamCong.Data.Migrations
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Employee", b =>
                 {
-                    b.Property<string>("Id")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
                         .HasColumnName("id");
 
-                    b.Property<Guid?>("AuthUserId")
-                        .HasColumnType("uniqueidentifier")
-                        .HasColumnName("auth_user_id");
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("code");
 
                     b.Property<DateTime?>("ContractEnd")
                         .HasColumnType("date")
@@ -341,7 +353,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("contract_signed");
 
                     b.Property<string>("ContractType")
-                        .HasColumnType("nvarchar(max)")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
                         .HasColumnName("contract_type");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -351,11 +364,13 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
                     b.Property<string>("DefaultWork")
-                        .HasColumnType("nvarchar(max)")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
                         .HasColumnName("default_work");
 
                     b.Property<string>("Dept")
-                        .HasColumnType("nvarchar(max)")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
                         .HasColumnName("dept");
 
                     b.Property<DateTime?>("Dob")
@@ -365,11 +380,30 @@ namespace KDSO.ChamCong.Data.Migrations
                     b.Property<string>("Email")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)")
-                        .HasColumnName("email");
+                        .HasColumnName("mail");
 
-                    b.Property<bool>("IsAdmin")
-                        .HasColumnType("bit")
-                        .HasColumnName("is_admin");
+                    b.Property<int>("FirstLogin")
+                        .HasColumnType("int")
+                        .HasColumnName("first_login");
+
+                    b.Property<string>("Firstname")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("firstname");
+
+                    b.Property<int>("ForcePasswordChange")
+                        .HasColumnType("int")
+                        .HasColumnName("force_password_change");
+
+                    b.Property<string>("HashedPassword")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
+                        .HasColumnName("hashed_password");
+
+                    b.Property<int>("IsAdmin")
+                        .HasColumnType("int")
+                        .HasColumnName("admin");
 
                     b.Property<bool>("IsGm")
                         .HasColumnType("bit")
@@ -380,82 +414,155 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("is_pm");
 
                     b.Property<string>("JobTitle")
-                        .HasColumnType("nvarchar(max)")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)")
                         .HasColumnName("job_title");
 
                     b.Property<DateTime?>("JoinDate")
                         .HasColumnType("date")
                         .HasColumnName("join_date");
 
-                    b.Property<string>("ManagerId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<DateTimeOffset?>("LastLoginOn")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("last_login_on");
+
+                    b.Property<string>("Lastname")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("lastname");
+
+                    b.Property<string>("LeftKind")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("left_kind");
+
+                    b.Property<DateTime?>("LeftOn")
+                        .HasColumnType("date")
+                        .HasColumnName("left_on");
+
+                    b.Property<string>("LeftReason")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("left_reason");
+
+                    b.Property<string>("Login")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("login");
+
+                    b.Property<string>("LoginNormalized")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("login_normalized");
+
+                    b.Property<string>("MailNormalized")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
+                        .HasColumnName("mail_normalized");
+
+                    b.Property<int?>("ManagerId")
+                        .HasColumnType("int")
                         .HasColumnName("manager_id");
 
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)")
-                        .HasColumnName("name");
+                    b.Property<DateTimeOffset?>("PasswordSetAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("password_set_at");
+
+                    b.Property<string>("PasswordType")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("password_type");
 
                     b.Property<string>("Phone")
-                        .HasColumnType("nvarchar(max)")
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)")
                         .HasColumnName("phone");
+
+                    b.Property<string>("Salt")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("salt");
+
+                    b.Property<string>("SecurityStamp")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)")
+                        .HasColumnName("security_stamp");
 
                     b.Property<int>("Sort")
                         .HasColumnType("int")
                         .HasColumnName("sort");
 
+                    b.Property<int>("Status")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(1)
+                        .HasColumnName("status");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("type");
+
                     b.HasKey("Id");
 
-                    b.HasIndex("AuthUserId")
-                        .IsUnique()
-                        .HasFilter("[auth_user_id] IS NOT NULL");
+                    b.HasIndex("Code")
+                        .IsUnique();
 
-                    b.HasIndex("Email")
+                    b.HasIndex("LoginNormalized")
                         .IsUnique()
-                        .HasFilter("[email] IS NOT NULL");
+                        .HasFilter("[login_normalized] IS NOT NULL");
+
+                    b.HasIndex("MailNormalized")
+                        .IsUnique()
+                        .HasFilter("[mail_normalized] IS NOT NULL");
 
                     b.HasIndex("ManagerId");
 
-                    b.ToTable("employees", (string)null);
-                });
+                    b.ToTable("users", (string)null);
 
-            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.EmployeeExit", b =>
-                {
-                    b.Property<string>("EmployeeId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.SplitToTable("employee_profiles", null, t =>
+                        {
+                            t.Property("Id")
+                                .HasColumnName("user_id");
 
-                    b.Property<DateTimeOffset>("CreatedAt")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("datetimeoffset")
-                        .HasColumnName("created_at")
-                        .HasDefaultValueSql("sysdatetimeoffset()");
+                            t.Property("Code");
 
-                    b.Property<string>("CreatedBy")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("created_by");
+                            t.Property("ContractEnd");
 
-                    b.Property<string>("Kind")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("kind");
+                            t.Property("ContractSigned");
 
-                    b.Property<DateTime>("LastDay")
-                        .HasColumnType("date")
-                        .HasColumnName("last_day");
+                            t.Property("ContractType");
 
-                    b.Property<string>("Reason")
-                        .HasColumnType("nvarchar(max)")
-                        .HasColumnName("reason");
+                            t.Property("CreatedAt");
 
-                    b.HasKey("EmployeeId");
+                            t.Property("DefaultWork");
 
-                    b.ToTable("employee_exits", (string)null);
+                            t.Property("Dept");
+
+                            t.Property("Dob");
+
+                            t.Property("IsGm");
+
+                            t.Property("IsPm");
+
+                            t.Property("JobTitle");
+
+                            t.Property("JoinDate");
+
+                            t.Property("LeftKind");
+
+                            t.Property("LeftOn");
+
+                            t.Property("LeftReason");
+
+                            t.Property("ManagerId")
+                                .HasColumnName("manager_user_id");
+
+                            t.Property("Phone");
+
+                            t.Property("Sort");
+                        });
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.EmployeeHistory", b =>
@@ -476,9 +583,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("ByEmp")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ByEmp")
+                        .HasColumnType("int")
                         .HasColumnName("by_emp");
 
                     b.Property<string>("Changes")
@@ -486,17 +592,17 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("changes");
 
-                    b.Property<string>("EmployeeId")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<string>("Reason")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("reason");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ByEmp");
 
                     b.HasIndex("EmployeeId");
 
@@ -516,16 +622,13 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("CreatedBy")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("CreatedBy")
+                        .HasColumnType("int")
                         .HasColumnName("created_by");
 
-                    b.Property<string>("EmployeeId")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<DateTime?>("EndedOn")
                         .HasColumnType("date")
@@ -551,6 +654,8 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedBy");
+
                     b.HasIndex("EmployeeId");
 
                     b.ToTable("employee_pauses", (string)null);
@@ -569,9 +674,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("ByEmp")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ByEmp")
+                        .HasColumnType("int")
                         .HasColumnName("by_emp");
 
                     b.Property<string>("Kind")
@@ -591,7 +695,33 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ByEmp");
+
                     b.ToTable("group_feed", (string)null);
+                });
+
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.GroupUser", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("GroupId")
+                        .HasColumnType("int")
+                        .HasColumnName("group_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("group_users", (string)null);
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.LeaveRequest", b =>
@@ -601,9 +731,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("id");
 
-                    b.Property<string>("ApproverId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ApproverId")
+                        .HasColumnType("int")
                         .HasColumnName("approver_id");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -612,9 +741,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("CreatedBy")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("CreatedBy")
+                        .HasColumnType("int")
                         .HasColumnName("created_by");
 
                     b.Property<decimal>("Days")
@@ -631,24 +759,25 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("datetimeoffset")
                         .HasColumnName("decided_at");
 
-                    b.Property<string>("DecidedBy")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("DecidedBy")
+                        .HasColumnType("int")
                         .HasColumnName("decided_by");
 
                     b.Property<string>("DecidedReason")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("decided_reason");
 
-                    b.Property<string>("EmployeeId")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<DateTime>("FromDate")
                         .HasColumnType("date")
                         .HasColumnName("from_date");
+
+                    b.Property<TimeSpan?>("FromTime")
+                        .HasColumnType("time")
+                        .HasColumnName("from_time");
 
                     b.Property<string>("Part")
                         .IsRequired()
@@ -670,6 +799,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("to_date");
 
+                    b.Property<TimeSpan?>("ToTime")
+                        .HasColumnType("time")
+                        .HasColumnName("to_time");
+
                     b.Property<string>("TypeCode")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -680,13 +813,17 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasIndex("ApproverId");
 
+                    b.HasIndex("CreatedBy");
+
+                    b.HasIndex("DecidedBy");
+
                     b.HasIndex("TypeCode");
 
                     b.HasIndex("EmployeeId", "FromDate");
 
                     b.ToTable("leave_requests", null, t =>
                         {
-                            t.HasCheckConstraint("ck_leave_part", "part in ('full','am','pm')");
+                            t.HasCheckConstraint("ck_leave_part", "part in ('full','am','pm','hours')");
 
                             t.HasCheckConstraint("ck_leave_status", "status in ('wait','ok','no','revoked')");
                         });
@@ -749,6 +886,62 @@ namespace KDSO.ChamCong.Data.Migrations
                     b.ToTable("leave_types", (string)null);
                 });
 
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Member", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("sysdatetimeoffset()");
+
+                    b.Property<int?>("EntityId")
+                        .HasColumnType("int")
+                        .HasColumnName("entity_id");
+
+                    b.Property<string>("EntityType")
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("entity_type");
+
+                    b.Property<int?>("InheritedFrom")
+                        .HasColumnType("int")
+                        .HasColumnName("inherited_from");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int")
+                        .HasColumnName("project_id");
+
+                    b.Property<int>("RoleId")
+                        .HasColumnType("int")
+                        .HasColumnName("role_id");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("updated_at");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RoleId");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("ProjectId", "UserId", "RoleId")
+                        .IsUnique();
+
+                    b.ToTable("members", (string)null);
+                });
+
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.MonthClose", b =>
                 {
                     b.Property<string>("Ym")
@@ -761,12 +954,13 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("closed_at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("ClosedBy")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ClosedBy")
+                        .HasColumnType("int")
                         .HasColumnName("closed_by");
 
                     b.HasKey("Ym");
+
+                    b.HasIndex("ClosedBy");
 
                     b.ToTable("month_closes", (string)null);
                 });
@@ -789,19 +983,17 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("ByEmp")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ByEmp")
+                        .HasColumnType("int")
                         .HasColumnName("by_emp");
 
                     b.Property<string>("Changes")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("changes");
 
-                    b.Property<string>("EmployeeId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int?>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<string>("Reason")
                         .HasColumnType("nvarchar(max)")
@@ -814,6 +1006,10 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ByEmp");
+
+                    b.HasIndex("EmployeeId");
+
                     b.ToTable("month_close_history", (string)null);
                 });
 
@@ -823,10 +1019,9 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("char(7)")
                         .HasColumnName("ym");
 
-                    b.Property<string>("EmployeeId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<string>("Snapshot")
                         .IsRequired()
@@ -847,10 +1042,9 @@ namespace KDSO.ChamCong.Data.Migrations
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.MonthReopen", b =>
                 {
-                    b.Property<string>("EmployeeId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<string>("Ym")
                         .HasColumnType("char(7)")
@@ -862,9 +1056,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("ByEmp")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ByEmp")
+                        .HasColumnType("int")
                         .HasColumnName("by_emp");
 
                     b.Property<DateTimeOffset?>("ClosedEarlyAt")
@@ -881,15 +1074,16 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasKey("EmployeeId", "Ym");
 
+                    b.HasIndex("ByEmp");
+
                     b.ToTable("month_reopens", (string)null);
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.MonthSubmission", b =>
                 {
-                    b.Property<string>("EmployeeId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<string>("Ym")
                         .HasColumnType("char(7)")
@@ -923,9 +1117,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("ByEmp")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ByEmp")
+                        .HasColumnType("int")
                         .HasColumnName("by_emp");
 
                     b.Property<string>("Kind")
@@ -947,12 +1140,13 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("text");
 
-                    b.Property<string>("ToEmp")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ToEmp")
+                        .HasColumnType("int")
                         .HasColumnName("to_emp");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ByEmp");
 
                     b.HasIndex("ToEmp", "ReadAt");
 
@@ -972,9 +1166,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("at")
                         .HasDefaultValueSql("sysdatetimeoffset()");
 
-                    b.Property<string>("ByEmp")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ByEmp")
+                        .HasColumnType("int")
                         .HasColumnName("by_emp");
 
                     b.Property<string>("Kind")
@@ -999,23 +1192,23 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("ByEmp");
+
                     b.ToTable("ot_feed", (string)null);
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.OtRequest", b =>
                 {
-                    b.Property<string>("EmployeeId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<DateTime>("WorkDate")
                         .HasColumnType("date")
                         .HasColumnName("work_date");
 
-                    b.Property<string>("ApproverId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ApproverId")
+                        .HasColumnType("int")
                         .HasColumnName("approver_id");
 
                     b.Property<string>("DecidedAs")
@@ -1027,9 +1220,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("datetimeoffset")
                         .HasColumnName("decided_at");
 
-                    b.Property<string>("DecidedBy")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("DecidedBy")
+                        .HasColumnType("int")
                         .HasColumnName("decided_by");
 
                     b.Property<TimeSpan>("FromTime")
@@ -1042,9 +1234,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("nvarchar(20)")
                         .HasColumnName("pay_mode");
 
-                    b.Property<string>("ProjectId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("int")
                         .HasColumnName("project_id");
 
                     b.Property<string>("Reason")
@@ -1075,6 +1266,8 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasIndex("ApproverId");
 
+                    b.HasIndex("DecidedBy");
+
                     b.HasIndex("ProjectId");
 
                     b.ToTable("ot_requests", null, t =>
@@ -1099,10 +1292,16 @@ namespace KDSO.ChamCong.Data.Migrations
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Project", b =>
                 {
-                    b.Property<string>("Id")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
                         .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Active")
+                        .HasColumnType("int")
+                        .HasColumnName("active");
 
                     b.Property<decimal?>("Budget")
                         .HasPrecision(18, 2)
@@ -1110,8 +1309,153 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnName("budget");
 
                     b.Property<string>("Client")
-                        .HasColumnType("nvarchar(max)")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
                         .HasColumnName("client");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("identifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("created_at")
+                        .HasDefaultValueSql("sysdatetimeoffset()");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("description");
+
+                    b.Property<int?>("DoneRatio")
+                        .HasColumnType("int")
+                        .HasColumnName("done_ratio");
+
+                    b.Property<DateTimeOffset?>("DoneRatioUpdatedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("done_ratio_updated_at");
+
+                    b.Property<string>("EnabledModules")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("enabled_modules");
+
+                    b.Property<string>("EnabledTypes")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("enabled_types");
+
+                    b.Property<DateTime?>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<int?>("ManagerId")
+                        .HasColumnType("int")
+                        .HasColumnName("manager_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("name");
+
+                    b.Property<int?>("ParentId")
+                        .HasColumnType("int")
+                        .HasColumnName("parent_id");
+
+                    b.Property<string>("ProgressMode")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("progress_mode");
+
+                    b.Property<int?>("ProjectGroupId")
+                        .HasColumnType("int")
+                        .HasColumnName("project_group_id");
+
+                    b.Property<int>("Public")
+                        .HasColumnType("int")
+                        .HasColumnName("public");
+
+                    b.Property<int>("RfiSequenceCounter")
+                        .HasColumnType("int")
+                        .HasColumnName("rfi_sequence_counter");
+
+                    b.Property<string>("Settings")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("settings");
+
+                    b.Property<DateTime?>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasColumnName("status");
+
+                    b.Property<int?>("StatusCode")
+                        .HasColumnType("int")
+                        .HasColumnName("status_code");
+
+                    b.Property<string>("StatusExplanation")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("status_explanation");
+
+                    b.Property<int>("Templated")
+                        .HasColumnType("int")
+                        .HasColumnName("templated");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("updated_at");
+
+                    b.Property<string>("WorkspaceType")
+                        .IsRequired()
+                        .HasMaxLength(255)
+                        .HasColumnType("nvarchar(255)")
+                        .HasColumnName("workspace_type");
+
+                    b.Property<int>("WpSequenceCounter")
+                        .HasColumnType("int")
+                        .HasColumnName("wp_sequence_counter");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("ManagerId");
+
+                    b.HasIndex("ParentId");
+
+                    b.ToTable("projects", (string)null);
+
+                    b.SplitToTable("project_profiles", null, t =>
+                        {
+                            t.Property("Id")
+                                .HasColumnName("project_id");
+
+                            t.Property("Budget");
+
+                            t.Property("Client");
+
+                            t.Property("Status");
+                        });
+                });
+
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Role", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Builtin")
+                        .HasColumnType("int")
+                        .HasColumnName("builtin");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .ValueGeneratedOnAdd()
@@ -1121,40 +1465,44 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("nvarchar(max)")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)")
                         .HasColumnName("name");
 
-                    b.Property<string>("Status")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("status");
+                    b.Property<string>("Permissions")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("permissions");
+
+                    b.Property<int?>("Position")
+                        .HasColumnType("int")
+                        .HasColumnName("position");
+
+                    b.Property<string>("Type")
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasColumnName("type");
+
+                    b.Property<DateTimeOffset?>("UpdatedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("updated_at");
 
                     b.HasKey("Id");
 
-                    b.ToTable("projects", null, t =>
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("roles", (string)null);
+
+                    b.HasData(
+                        new
                         {
-                            t.HasCheckConstraint("ck_projects_status", "status in ('active','hold','done')");
+                            Id = 1,
+                            Builtin = 1,
+                            CreatedAt = new DateTimeOffset(new DateTime(2026, 12, 15, 0, 0, 0, 0, DateTimeKind.Unspecified), new TimeSpan(0, 7, 0, 0, 0)),
+                            Name = "Quản lý dự án",
+                            Position = 1,
+                            Type = "ProjectRole"
                         });
-                });
-
-            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.ProjectManager", b =>
-                {
-                    b.Property<string>("ProjectId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("project_id");
-
-                    b.Property<string>("EmployeeId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
-
-                    b.HasKey("ProjectId", "EmployeeId");
-
-                    b.HasIndex("EmployeeId");
-
-                    b.ToTable("project_managers", (string)null);
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.TaskAssignee", b =>
@@ -1164,10 +1512,9 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("nvarchar(20)")
                         .HasColumnName("task_id");
 
-                    b.Property<string>("EmployeeId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.HasKey("TaskId", "EmployeeId");
 
@@ -1217,9 +1564,8 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("int")
                         .HasColumnName("priority");
 
-                    b.Property<string>("ProjectId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("int")
                         .HasColumnName("project_id");
 
                     b.Property<int>("Stage")
@@ -1259,20 +1605,17 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("category");
 
-                    b.Property<string>("EmployeeId")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
-                        .HasColumnName("employee_id");
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
 
                     b.Property<decimal>("Hours")
                         .HasPrecision(6, 2)
                         .HasColumnType("decimal(6,2)")
                         .HasColumnName("hours");
 
-                    b.Property<string>("ProjectId")
-                        .HasMaxLength(20)
-                        .HasColumnType("nvarchar(20)")
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("int")
                         .HasColumnName("project_id");
 
                     b.Property<DateTime>("WorkDate")
@@ -1349,6 +1692,10 @@ namespace KDSO.ChamCong.Data.Migrations
                     b.Property<bool>("TwoFactorEnabled")
                         .HasColumnType("bit");
 
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
                     b.Property<string>("UserName")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
@@ -1362,6 +1709,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("UserNameIndex")
                         .HasFilter("[NormalizedUserName] IS NOT NULL");
+
+                    b.HasIndex("UserId")
+                        .IsUnique()
+                        .HasFilter("[UserId] IS NOT NULL");
 
                     b.ToTable("AspNetUsers", (string)null);
                 });
@@ -1509,10 +1860,20 @@ namespace KDSO.ChamCong.Data.Migrations
                         .WithMany()
                         .HasForeignKey("LeaveId")
                         .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("UpdatedBy")
+                        .OnDelete(DeleteBehavior.NoAction);
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.AttendanceAdjustment", b =>
                 {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ByEmp")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("KDSO.ChamCong.Core.Entities.Attendance", null)
                         .WithMany()
                         .HasForeignKey("EmployeeId", "WorkDate")
@@ -1520,8 +1881,22 @@ namespace KDSO.ChamCong.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.DataEdit", b =>
+                {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ByEmp")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Employee", b =>
                 {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithOne()
+                        .HasForeignKey("KDSO.ChamCong.Core.Entities.Employee", "Id")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                     b.HasOne("KDSO.ChamCong.Core.Entities.Employee", "Manager")
                         .WithMany()
                         .HasForeignKey("ManagerId")
@@ -1530,17 +1905,13 @@ namespace KDSO.ChamCong.Data.Migrations
                     b.Navigation("Manager");
                 });
 
-            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.EmployeeExit", b =>
-                {
-                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
-                        .WithOne("Exit")
-                        .HasForeignKey("KDSO.ChamCong.Core.Entities.EmployeeExit", "EmployeeId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.EmployeeHistory", b =>
                 {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ByEmp")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
                         .WithMany()
                         .HasForeignKey("EmployeeId")
@@ -1551,8 +1922,30 @@ namespace KDSO.ChamCong.Data.Migrations
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.EmployeePause", b =>
                 {
                     b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
                         .WithMany("Pauses")
                         .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.GroupFeed", b =>
+                {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ByEmp")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.GroupUser", b =>
+                {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
                 });
@@ -1566,6 +1959,16 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
                         .WithMany()
+                        .HasForeignKey("CreatedBy")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
                         .HasForeignKey("EmployeeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -1575,6 +1978,48 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasForeignKey("TypeCode")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Member", b =>
+                {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Project", null)
+                        .WithMany("Members")
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.MonthClose", b =>
+                {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ClosedBy")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.MonthCloseHistory", b =>
+                {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ByEmp")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.NoAction);
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.MonthCloseRow", b =>
@@ -1596,6 +2041,11 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
                         .WithMany()
+                        .HasForeignKey("ByEmp")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
                         .HasForeignKey("EmployeeId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
@@ -1610,11 +2060,37 @@ namespace KDSO.ChamCong.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Notification", b =>
+                {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ByEmp")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ToEmp")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.OtFeed", b =>
+                {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ByEmp")
+                        .OnDelete(DeleteBehavior.NoAction);
+                });
+
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.OtRequest", b =>
                 {
                     b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
                         .WithMany()
                         .HasForeignKey("ApproverId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("DecidedBy")
                         .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("KDSO.ChamCong.Core.Entities.Project", null)
@@ -1629,19 +2105,23 @@ namespace KDSO.ChamCong.Data.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.ProjectManager", b =>
+            modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Project", b =>
                 {
-                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
-                        .WithMany()
-                        .HasForeignKey("EmployeeId")
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Project", null)
+                        .WithOne()
+                        .HasForeignKey("KDSO.ChamCong.Core.Entities.Project", "Id")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("ManagerId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("KDSO.ChamCong.Core.Entities.Project", null)
-                        .WithMany("Managers")
-                        .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired();
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.NoAction);
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.TaskAssignee", b =>
@@ -1679,6 +2159,14 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasForeignKey("EmployeeId", "WorkDate")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("KDSO.ChamCong.Data.AppUser", b =>
+                {
+                    b.HasOne("KDSO.ChamCong.Core.Entities.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<System.Guid>", b =>
@@ -1739,14 +2227,12 @@ namespace KDSO.ChamCong.Data.Migrations
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Employee", b =>
                 {
-                    b.Navigation("Exit");
-
                     b.Navigation("Pauses");
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.Project", b =>
                 {
-                    b.Navigation("Managers");
+                    b.Navigation("Members");
                 });
 
             modelBuilder.Entity("KDSO.ChamCong.Core.Entities.TaskItem", b =>

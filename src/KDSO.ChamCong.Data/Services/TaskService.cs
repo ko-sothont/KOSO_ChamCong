@@ -19,8 +19,8 @@ public sealed class BoardData
     /// <summary>People that can be assigned (dialog "Người thực hiện").</summary>
     public IReadOnlyList<Employee> Assignable { get; init; } = [];
     /// <summary>Reference tlogged: task → (employee, hours). Empty: time_allocations has no task column.</summary>
-    public IReadOnlyDictionary<string, IReadOnlyList<(string EmpId, decimal Hours)>> Logged { get; init; } =
-        new Dictionary<string, IReadOnlyList<(string, decimal)>>();
+    public IReadOnlyDictionary<string, IReadOnlyList<(int EmpId, decimal Hours)>> Logged { get; init; } =
+        new Dictionary<string, IReadOnlyList<(int, decimal)>>();
     public IReadOnlyList<string> Categories { get; init; } = [];
     public bool Full { get; init; }
 }
@@ -29,7 +29,7 @@ public sealed class TaskForm
 {
     public string? Id { get; set; }
     public string Title { get; set; } = "";
-    public string? ProjectId { get; set; }
+    public int? ProjectId { get; set; }
     public int Stage { get; set; }
     public DateTime? Due { get; set; }
     public decimal? Est { get; set; }
@@ -38,7 +38,7 @@ public sealed class TaskForm
     public string Tags { get; set; } = "";
     public string? Description { get; set; }
     public List<ChecklistItem> Checklist { get; set; } = [];
-    public List<string> Who { get; set; } = [];
+    public List<int> Who { get; set; } = [];
 }
 
 /// <summary>Tasks (tab Công việc): Kanban, list, task dialog, checklist.</summary>
@@ -92,9 +92,9 @@ public sealed class TaskService(AppDbContext db, AccessService access, ChangeNot
         return "T" + (max + 1);
     }
 
-    private async Task CheckRefsAsync(string? projectId, IEnumerable<string> who)
+    private async Task CheckRefsAsync(int? projectId, IEnumerable<int> who)
     {
-        if (!string.IsNullOrEmpty(projectId) && !await db.Projects.AnyAsync(p => p.Id == projectId))
+        if (projectId != null && !await db.Projects.AnyAsync(p => p.Id == projectId))
             throw new InvalidOperationException("Không tìm thấy dự án");
         if (who.Any(w => access.Emp(w) == null)) throw new InvalidOperationException("Không tìm thấy nhân viên");
     }
@@ -109,7 +109,7 @@ public sealed class TaskService(AppDbContext db, AccessService access, ChangeNot
         if (title == "") throw new InvalidOperationException("Cần ghi tên công việc");
         if (f.Stage is < 0 or > 3) throw new InvalidOperationException("Trạng thái không hợp lệ");
         var who = f.Who.Distinct().ToList();
-        var pid = string.IsNullOrEmpty(f.ProjectId) ? null : f.ProjectId;
+        var pid = f.ProjectId;
         await CheckRefsAsync(pid, who);
         var today = access.Clock.Today;
         TaskItem t;
@@ -144,7 +144,7 @@ public sealed class TaskService(AppDbContext db, AccessService access, ChangeNot
     }
 
     /// <summary>Reference qadd: quick add into a column, with the board's project / person filter.</summary>
-    public async Task QuickAddAsync(string title, int stage, string? projectId, string? who)
+    public async Task QuickAddAsync(string title, int stage, int? projectId, int? who)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
@@ -153,10 +153,8 @@ public sealed class TaskService(AppDbContext db, AccessService access, ChangeNot
         if (title == "") throw new InvalidOperationException("Cần ghi tên công việc");
         if (stage is < 0 or > 3) throw new InvalidOperationException("Trạng thái không hợp lệ");
         var settings = await db.CompanySettings.AsNoTracking().FirstAsync();
-        var pid = string.IsNullOrEmpty(projectId)
-            ? await db.Projects.Where(p => p.Status != "done").OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).Select(p => p.Id).FirstOrDefaultAsync()
-            : projectId;
-        var people = string.IsNullOrEmpty(who) || who == "-" ? [] : new List<string> { who };
+        var pid = projectId ?? await db.Projects.Where(p => p.Status != "done").OrderBy(p => p.CreatedAt).ThenBy(p => p.Id).Select(p => (int?)p.Id).FirstOrDefaultAsync();
+        var people = who == null ? [] : new List<int> { who.Value };
         await CheckRefsAsync(pid, people);
         var t = new TaskItem
         {

@@ -96,7 +96,7 @@ else
                 {
                     var late = t.Due != null && t.Due < o.Today;
                     <button type="button" @onclick='() => Nav.NavigateTo("/cong-viec")'>
-                        <span>@if (t.Priority > 0) {<span class="star on">@(t.Priority > 1 ? "★★" : "★")</span> } @t.Title <small>· @(t.ProjectId ?? "Nội bộ") · @OverviewService.Stages[Math.Clamp(t.Stage, 0, 3)]</small></span>
+                        <span>@if (t.Priority > 0) {<span class="star on">@(t.Priority > 1 ? "★★" : "★")</span> } @t.Title <small>· @(t.ProjectId is { } tp ? _o!.ProjectCodes.GetValueOrDefault(tp, "") : "Nội bộ") · @OverviewService.Stages[Math.Clamp(t.Stage, 0, 3)]</small></span>
                         <small class="@(late ? "late" : "")">@(t.Due != null ? Fmt.Dm(t.Due.Value) : "")</small>
                     </button>
                 }

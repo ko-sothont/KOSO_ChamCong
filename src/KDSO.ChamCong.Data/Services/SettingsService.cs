@@ -248,10 +248,11 @@ public sealed class SettingsService(AppDbContext db, AccessService access, Chang
         await Add(db.Owners);
         await Add(db.Employees);
         await Add(db.EmployeePauses);
-        await Add(db.EmployeeExits);
         await Add(db.EmployeeHistory);
         await Add(db.Projects);
-        await Add(db.ProjectManagers);
+        await Add(db.Members);
+        await Add(db.MemberRoles);
+        await Add(db.GroupUsers);
         await Add(db.Tasks);
         await Add(db.TaskAssignees);
         await Add(db.Attendance);

@@ -45,7 +45,7 @@
                                 <div class="tr">
                                     @foreach (var p in c.Ps.OrderByDescending(Tot))
                                     {
-                                        <i style="width:@Pct(Tot(p), mx);background:@c.Col" title="@c.N · @p.Id @p.Name: @Fmt.Num(Tot(p)) giờ (tháng này @Fmt.Num(Mon(p)))"></i>
+                                        <i style="width:@Pct(Tot(p), mx);background:@c.Col" title="@c.N · @p.Code @p.Name: @Fmt.Num(Tot(p)) giờ (tháng này @Fmt.Num(Mon(p)))"></i>
                                     }
                                 </div>
                                 <div class="v">@(Fmt.Num(c.H))h</div>
@@ -80,8 +80,8 @@
                         @foreach (var p in c.Ps)
                         {
                             var u = Tot(p); var b = p.Budget ?? 0; var pc = b > 0 ? u / b * 100 : 0;
-                            var pms = p.Managers.Select(m => Access.Emp(m.EmployeeId)?.Name).Where(n => n != null).ToList();
-                            <div class="prow"><div><b>@p.Id</b> · @p.Name<br><small>@TaskRules.ProjectStatus[p.Status] · Nắm chính: @(pms.Count > 0 ? string.Join(", ", pms) : "chưa có")</small></div>
+                            var pms = ProjectService.PmIds(p).Select(m => Access.Emp(m)?.Name).Where(n => n != null).ToList();
+                            <div class="prow"><div><b>@p.Code</b> · @p.Name<br><small>@TaskRules.ProjectStatus[p.Status] · Nắm chính: @(pms.Count > 0 ? string.Join(", ", pms) : "chưa có")</small></div>
                                 <div>
                                     @if (b > 0)
                                     {
@@ -124,7 +124,7 @@
     private static string Client(Project p) => string.IsNullOrWhiteSpace(p.Client) ? "Chưa ghi khách hàng" : p.Client.Trim();
     private decimal Tot(Project p) => _d!.Total.TryGetValue(p.Id, out var h) ? h : 0;
     private decimal Mon(Project p) => _d!.Month.TryGetValue(p.Id, out var h) ? h : 0;
-    private decimal By(string id, string ym) => _d!.By.TryGetValue(id, out var m) && m.TryGetValue(ym, out var h) ? h : 0;
+    private decimal By(int id, string ym) => _d!.By.TryGetValue(id, out var m) && m.TryGetValue(ym, out var h) ? h : 0;
     private int Cnt(string st) => _d!.Projects.Count(p => p.Status == st);
     private static string Pct(decimal v, decimal max) => (v / max * 100).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "%";
 }
