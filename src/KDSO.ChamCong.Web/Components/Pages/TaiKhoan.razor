@@ -45,7 +45,7 @@ else
             {
                 <tr>
                     <td>
-                        <b>@r.Name</b> <span class="sub" style="margin:0">@r.EmpId</span>
+                        <b>@r.Name</b> <span class="sub" style="margin:0">@(Access.Emp(r.EmpId)?.Code)</span>
                         @if (r.IsOwner) { <span class="kbadge">Admin cao nhất</span> } else if (r.IsAdmin) { <span class="kbadge">Admin</span> }
                         @if (r.Paused) { <span class="kbadge">Tạm nghỉ</span> }
                         @if (!string.IsNullOrEmpty(r.JobTitle)) { <div class="sub" style="margin:0;font-size:12.5px">@r.JobTitle</div> }

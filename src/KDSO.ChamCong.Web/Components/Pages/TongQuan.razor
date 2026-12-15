@@ -109,7 +109,7 @@ else
                 {
                     var bd = p.Project.Budget ?? 0; var pc = bd > 0 ? p.Total / bd * 100 : 0;
                     <div class="ovp" style="--pc:@Ui.Pcol(p.Project.Id)">
-                        <div style="display:flex;justify-content:space-between;gap:8px"><b>@p.Project.Id · @p.Project.Name</b><span class="chip">@OverviewService.ProjectStates.GetValueOrDefault(p.Project.Status, p.Project.Status)</span></div>
+                        <div style="display:flex;justify-content:space-between;gap:8px"><b>@p.Project.Code · @p.Project.Name</b><span class="chip">@OverviewService.ProjectStates.GetValueOrDefault(p.Project.Status, p.Project.Status)</span></div>
                         <small>Bạn: <b style="color:var(--ink)">@Fmt.Num(p.MineMonth) giờ</b> tháng này · @Fmt.Num(p.MineTotal) giờ tổng@if (p.IAmPm) {<text> · </text><b style="color:var(--ink)">Bạn là người nắm chính</b>} else {<text> · Nắm chính: @(p.PmNames.Count > 0 ? string.Join(", ", p.PmNames) : "chưa có")</text>}</small>
                         @if (bd > 0)
                         {

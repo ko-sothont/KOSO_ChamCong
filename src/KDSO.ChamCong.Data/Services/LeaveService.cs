@@ -163,7 +163,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     private List<HistStep> History(LeaveRequest l, IReadOnlyList<GroupFeed> feed)
     {
         var cb = l.CreatedBy ?? l.EmployeeId;
-        var h = new List<HistStep> { new("c", "Tạo đơn", Who(cb) + (cb != l.EmployeeId ? $" (tạo hộ {access.Emp(l.EmployeeId)?.Name ?? $"{l.EmployeeId}"})" : ""), l.CreatedAt) };
+        var h = new List<HistStep> { new("c", "Tạo đơn", Who(cb) + (cb != l.EmployeeId ? $" (tạo hộ {access.Emp(l.EmployeeId)?.Name ?? ""})" : ""), l.CreatedAt) };
         switch (l.Status)
         {
             case "ok" or "no":
@@ -207,7 +207,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         }
         Decide(l, "ok", null);
         var type = await db.LeaveTypes.AsNoTracking().FirstAsync(t => t.Code == l.TypeCode);
-        var name = access.Emp(l.EmployeeId)?.Name ?? $"{l.EmployeeId}";
+        var name = access.Emp(l.EmployeeId)?.Name ?? "";
         db.GroupFeed.Add(new GroupFeed
         {
             Id = Guid.NewGuid(), At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(), Kind = "leave", Ref = l.Id.ToString(),
@@ -255,7 +255,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         db.GroupFeed.Add(new GroupFeed
         {
             Id = Guid.NewGuid(), At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(), Kind = "undo", Ref = l.Id.ToString(),
-            Text = $"{access.Emp(l.EmployeeId)?.Name ?? $"{l.EmployeeId}"} không nghỉ {rvType.Name} {Range(l)} nữa, đơn đã bị thu hồi.",
+            Text = $"{access.Emp(l.EmployeeId)?.Name ?? ""} không nghỉ {rvType.Name} {Range(l)} nữa, đơn đã bị thu hồi.",
         });
         FeedService.Notify(db, l.EmployeeId, access.MeEmp(), "leave_rv", $"Đơn nghỉ {Range(l)} đã bị thu hồi: {reason.Trim()}", l.Id.ToString());
         await db.SaveChangesAsync();
@@ -272,7 +272,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     }
 
     /// <summary>Reference lWho.</summary>
-    public string Who(int? empId) => empId == null ? "Admin cao nhất" : access.Emp(empId)?.Name ?? $"{empId}";
+    public string Who(int? empId) => empId == null ? "Admin cao nhất" : access.Emp(empId)?.Name ?? "";
 
     /// <summary>Role the decider acts as (reference lCan: lApList role, else Quản lý chung / Admin / Admin cao nhất).</summary>
     private string Role(LeaveRequest l)

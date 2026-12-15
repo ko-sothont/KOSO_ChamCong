@@ -120,7 +120,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         o.DecidedAs = access.IsAdmin() ? "Admin" : o.ApproverId == me ? "Người duyệt được chọn" : "Quản lý";
         o.DecidedAt = DateTimeOffset.UtcNow;
         var who = access.Emp(me)?.Name ?? "Admin";
-        var name = access.Emp(empId)?.Name ?? $"{empId}";
+        var name = access.Emp(empId)?.Name ?? "";
         var text = $"{who} {(approve ? "đã duyệt" : "từ chối")} OT {Fmt.Dmy(day)} của {name}{(approve ? "" : ": " + reason!.Trim())}";
         db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = approve ? "ok" : "no", Ref = access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"), Text = text });
         FeedService.Notify(db, empId, me, approve ? "ot_ok" : "ot_no", text);
@@ -174,7 +174,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var days = keys.Select(k => k.Day).Distinct().ToList();
         var reqs = (await db.OtRequests.AsNoTracking().Where(o => emps.Contains(o.EmployeeId) && days.Contains(o.WorkDate)).ToListAsync())
             .ToDictionary(o => access.CodeOf(o.EmployeeId) + "|" + o.WorkDate.ToString("yyyy-MM-dd"));
-        string Name(int? id) => id == null ? "Admin" : access.Emp(id)?.Name ?? $"{id}";
+        string Name(int? id) => id == null ? "Admin" : access.Emp(id)?.Name ?? "";
         int? IdOf(string code) => access.Employees.Values.FirstOrDefault(e => e.Code == code)?.Id;
 
         var list = new List<OtMsg>();

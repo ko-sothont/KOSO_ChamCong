@@ -119,6 +119,12 @@ public sealed class ProjectServiceTests : IAsyncLifetime
         Assert.Equal(2, rows.Count);
         Assert.Equal(8, rows.Sum(r => r.Hours));
 
+        // The timesheet (phiếu công) names the project by its code, never by its numeric id.
+        var (_, _, acc) = As("NV003");
+        var att = new AttendanceService(Db(), acc, new ChangeNotifier());
+        var sheet = await new MonthCloseService(Db(), acc, att, new ChangeNotifier()).SheetAsync(E("NV003"), "2026-12");
+        Assert.Contains(("DA002 · Hai", 5m), sheet.Days.Single(d => d.Day == Day).Alloc);
+
         // Another staff member cannot allocate someone else's hours
         var (other, _, _) = As("NV004");
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => other.SaveAllocationsAsync(E("NV003"), Day, []));

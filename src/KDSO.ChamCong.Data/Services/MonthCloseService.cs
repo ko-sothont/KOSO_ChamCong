@@ -165,7 +165,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     public string WhoCode(string? code) => string.IsNullOrEmpty(code) || code == "owner" ? "Admin cao nhất" : code == "auto" ? "Hệ thống"
         : access.Employees.Values.FirstOrDefault(e => e.Code == code)?.Name ?? code;
 
-    public string Who(int? id) => id is null ? "Admin cao nhất" : access.Emp(id)?.Name ?? $"{id}";
+    public string Who(int? id) => id is null ? "Admin cao nhất" : access.Emp(id)?.Name ?? "";
 
     private void DemandAdmin() => access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
 
@@ -295,7 +295,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
             .Where(a => a.EmployeeId == empId && a.WorkDate >= first && a.WorkDate <= last).OrderBy(a => a.At).ToListAsync();
         var allocs = await db.TimeAllocations.AsNoTracking()
             .Where(a => a.EmployeeId == empId && a.WorkDate >= first && a.WorkDate <= last).ToListAsync();
-        var projects = await db.Projects.AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Name);
+        var projects = await db.Projects.AsNoTracking().ToDictionaryAsync(p => p.Id, p => (p.Code, p.Name));
         var adjCount = adjs.GroupBy(a => a.WorkDate).ToDictionary(g => g.Key, g => g.Count());
         var inputs = recs.ToDictionary(kv => kv.Key, kv => AttendanceService.ToInput(kv.Value, adjCount.GetValueOrDefault(kv.Key)));
         DayInput? RecOf(DateTime d) => inputs.GetValueOrDefault(d);
@@ -335,10 +335,10 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
                 OtCls = oi == "ok" ? "po" : oi == "wait" ? "pw" : "",
                 OtState = c?.Ot > 0
                     ? (oi switch { "ok" => "Đã duyệt", "wait" => "Chờ duyệt", "no" => "Từ chối", _ => "Hết hạn" })
-                      + (r?.Ot?.ProjectId is { } p ? " · " + p : "")
+                      + (r?.Ot?.ProjectId is { } p ? " · " + (projects.TryGetValue(p, out var op) ? op.Code : "") : "")
                     : "",
                 Alloc = allocs.Where(a => a.WorkDate == d && a.Hours != 0)
-                    .Select(a => (a.ProjectId is { } p ? $"{p} · {projects.GetValueOrDefault(p) ?? ""}".TrimEnd(' ', '·') : a.Category ?? "Nội bộ", a.Hours)).ToList(),
+                    .Select(a => (a.ProjectId is { } p ? projects.TryGetValue(p, out var ap) ? $"{ap.Code} · {ap.Name}" : "" : a.Category ?? "Nội bộ", a.Hours)).ToList(),
                 Notes = notes,
             });
         }
@@ -374,7 +374,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
         var ro = await db.MonthReopens.AsNoTracking().FirstOrDefaultAsync(r => r.EmployeeId == empId && r.Ym == ym);
         if (ro != null && ro.ClosedEarlyAt == null && ro.UntilDate < today)
             L.Add(new HistItem(new DateTimeOffset(ro.UntilDate.AddHours(23).AddMinutes(59), ict), "Hết hạn sửa, bảng công tự khoá", "Hệ thống", ""));
-        var name = access.Emp(empId)?.Name ?? $"{empId}";
+        var name = access.Emp(empId)?.Name ?? "";
         foreach (var x in h.Where(x => !SubLogNames.ContainsKey(x.Action) && x.Action != "close"))
         {
             var t = x.Action switch
@@ -541,7 +541,7 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
         {
             var o = old.FirstOrDefault(x => x.EmployeeId == id);
             if (o == null) continue;
-            ch.AddRange(MonthCloseRules.Diff(ParseRow(o.Snapshot), r).Select(c => new[] { c[0], c[1], c[2], access.Emp(id)?.Name ?? $"{id}" }));
+            ch.AddRange(MonthCloseRules.Diff(ParseRow(o.Snapshot), r).Select(c => new[] { c[0], c[1], c[2], access.Emp(id)?.Name ?? "" }));
         }
         db.MonthCloseRows.RemoveRange(old);
         await db.SaveChangesAsync();
