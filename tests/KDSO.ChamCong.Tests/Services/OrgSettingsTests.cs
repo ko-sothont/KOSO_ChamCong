@@ -195,6 +195,24 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
     }
 
     [Fact]
+    public async Task Manager_change_history_stores_codes()
+    {
+        var adm = As("NV001");
+        await using var db = fx.NewDb();
+        var f = EmployeeForm.From((await db.Employees.AsNoTracking().SingleAsync(e => e.Code == "NVC")));
+        try
+        {
+            f.ManagerId = I["NVA"];
+            await adm.Emps.SaveAsync(f);
+            var h = await db.EmployeeHistory.Where(x => x.EmployeeId == I["NVC"] && x.Action == "edit").OrderByDescending(x => x.At).FirstAsync();
+            var ch = JsonSerializer.Deserialize<string[][]>(h.Changes)!;
+            Assert.Contains(ch, c => c[0] == "Quản lý trực tiếp" && c[1] == "NVB" && c[2] == "NVA");
+            Assert.DoesNotContain(ch.SelectMany(c => c.Skip(1)), v => int.TryParse(v, out _));
+        }
+        finally { f.ManagerId = I["NVB"]; await As("NV001").Emps.SaveAsync(f); }
+    }
+
+    [Fact]
     public async Task Admin_exports_every_table_without_identity_data()
     {
         var json = await As("NV001").Settings.ExportJsonAsync();

@@ -109,6 +109,31 @@ public sealed class AccountAdminTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Left_employee_is_locked_and_cannot_sign_in()
+    {
+        var today = new VnClock(_time).Today; // 2026-12-11
+        await using (var db = Db())
+        {
+            var e = await db.Employees.FindAsync(E("NV002"));
+            e!.LeftOn = today.AddDays(-1);
+            e.LeftKind = "TN";
+            db.Attendance.Add(new Attendance { EmployeeId = e.Id, WorkDate = today.AddDays(-2), CheckIn = new(8, 0, 0), CheckOut = new(17, 30, 0) });
+            await db.SaveChangesAsync();
+        }
+        await using (var db = Db()) Assert.Equal(1, await EmployeeService.LockLeftAsync(db, today));
+        await using (var db = Db()) Assert.Equal(UserStatus.Locked, (await db.Employees.FindAsync(E("NV002")))!.Status);
+
+        var me = new AccessService(Db(), new User("nv002@demo.local"), new VnClock(_time));
+        await me.LoadAsync();
+        Assert.Null(me.MeEmp());
+
+        // History stays: the admin still sees the day on Bảng công.
+        var admin = new AccessService(Db(), new User("nv001@demo.local"), new VnClock(_time));
+        var grid = await new AttendanceService(Db(), admin, new ChangeNotifier()).GetMonthAsync("2026-12", E("NV002"));
+        Assert.Equal(new TimeSpan(8, 0, 0), grid.Rows.Single().Cells.Single(c => c.Day == today.AddDays(-2)).Rec?.CheckIn);
+    }
+
+    [Fact]
     public async Task Last_login_is_recorded()
     {
         await As("NV001").RecordLoginAsync("NV002@demo.local");

@@ -86,6 +86,26 @@ public sealed class ProjectServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Project_without_pm_has_no_manager()
+    {
+        var (proj, _, _) = As("NV001");
+        await proj.SetManagerAsync(E("DA002"), E("NV003"), true);
+        await proj.SetManagerAsync(E("DA002"), E("NV004"), true);
+        await using (var db = Db()) Assert.Equal(E("NV003"), (await db.Projects.FindAsync(E("DA002")))!.ManagerId); // first PM
+        await proj.SetManagerAsync(E("DA002"), E("NV003"), false);
+        await using (var db = Db()) Assert.Equal(E("NV004"), (await db.Projects.FindAsync(E("DA002")))!.ManagerId);
+        await proj.SetManagerAsync(E("DA002"), E("NV004"), false);
+        await using (var db = Db())
+        {
+            Assert.Null((await db.Projects.FindAsync(E("DA002")))!.ManagerId);
+            Assert.False(await db.Members.AnyAsync(m => m.ProjectId == E("DA002")));
+        }
+        // Still listed and selectable for time allocation.
+        Assert.Contains((await proj.ListAsync("2026-12")).Rows, r => r.Code == "DA002");
+        Assert.Contains(await proj.OptionsAsync(), p => p.Code == "DA002");
+    }
+
+    [Fact]
     public async Task Allocation_total_must_equal_worked_hours()
     {
         var (proj, _, _) = As("NV003");
