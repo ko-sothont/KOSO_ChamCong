@@ -230,10 +230,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_AspNetUsers", x => x.Id);
                     table.ForeignKey(
-                        name: "FK_AspNetUsers_employee_profiles_user_id",
+                        name: "FK_AspNetUsers_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.SetNull);
                 });
 
@@ -255,10 +255,10 @@ namespace KDSO.ChamCong.Data.Migrations
                     table.PrimaryKey("PK_data_edits", x => x.id);
                     table.CheckConstraint("ck_data_edits_action", "action in ('insert','update','delete')");
                     table.ForeignKey(
-                        name: "FK_data_edits_employee_profiles_by_emp",
+                        name: "FK_data_edits_users_by_emp",
                         column: x => x.by_emp,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                 });
 
             migrationBuilder.CreateTable(
@@ -277,15 +277,15 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_employee_history", x => x.id);
                     table.ForeignKey(
-                        name: "FK_employee_history_employee_profiles_by_emp",
+                        name: "FK_employee_history_users_by_emp",
                         column: x => x.by_emp,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_employee_history_employee_profiles_user_id",
+                        name: "FK_employee_history_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
@@ -307,15 +307,15 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_employee_pauses", x => x.id);
                     table.ForeignKey(
-                        name: "FK_employee_pauses_employee_profiles_created_by",
+                        name: "FK_employee_pauses_users_created_by",
                         column: x => x.created_by,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_employee_pauses_employee_profiles_user_id",
+                        name: "FK_employee_pauses_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
@@ -334,10 +334,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_group_feed", x => x.id);
                     table.ForeignKey(
-                        name: "FK_group_feed_employee_profiles_by_emp",
+                        name: "FK_group_feed_users_by_emp",
                         column: x => x.by_emp,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                 });
 
             migrationBuilder.CreateTable(
@@ -353,10 +353,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_group_users", x => x.id);
                     table.ForeignKey(
-                        name: "FK_group_users_employee_profiles_user_id",
+                        name: "FK_group_users_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
@@ -389,25 +389,25 @@ namespace KDSO.ChamCong.Data.Migrations
                     table.CheckConstraint("ck_leave_part", "part in ('full','am','pm','hours')");
                     table.CheckConstraint("ck_leave_status", "status in ('wait','ok','no','revoked')");
                     table.ForeignKey(
-                        name: "FK_leave_requests_employee_profiles_approver_id",
+                        name: "FK_leave_requests_users_approver_id",
                         column: x => x.approver_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_leave_requests_employee_profiles_created_by",
+                        name: "FK_leave_requests_users_created_by",
                         column: x => x.created_by,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_leave_requests_employee_profiles_decided_by",
+                        name: "FK_leave_requests_users_decided_by",
                         column: x => x.decided_by,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_leave_requests_employee_profiles_user_id",
+                        name: "FK_leave_requests_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_leave_requests_leave_types_type_code",
@@ -433,15 +433,15 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_month_close_history", x => x.id);
                     table.ForeignKey(
-                        name: "FK_month_close_history_employee_profiles_by_emp",
+                        name: "FK_month_close_history_users_by_emp",
                         column: x => x.by_emp,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_month_close_history_employee_profiles_user_id",
+                        name: "FK_month_close_history_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                 });
 
             migrationBuilder.CreateTable(
@@ -456,10 +456,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_month_closes", x => x.ym);
                     table.ForeignKey(
-                        name: "FK_month_closes_employee_profiles_closed_by",
+                        name: "FK_month_closes_users_closed_by",
                         column: x => x.closed_by,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                 });
 
             migrationBuilder.CreateTable(
@@ -478,15 +478,15 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_month_reopens", x => new { x.user_id, x.ym });
                     table.ForeignKey(
-                        name: "FK_month_reopens_employee_profiles_by_emp",
+                        name: "FK_month_reopens_users_by_emp",
                         column: x => x.by_emp,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_month_reopens_employee_profiles_user_id",
+                        name: "FK_month_reopens_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
@@ -503,10 +503,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_month_submissions", x => new { x.user_id, x.ym });
                     table.ForeignKey(
-                        name: "FK_month_submissions_employee_profiles_user_id",
+                        name: "FK_month_submissions_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                 });
 
@@ -527,15 +527,15 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_notifications", x => x.id);
                     table.ForeignKey(
-                        name: "FK_notifications_employee_profiles_by_emp",
+                        name: "FK_notifications_users_by_emp",
                         column: x => x.by_emp,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_notifications_employee_profiles_to_emp",
+                        name: "FK_notifications_users_to_emp",
                         column: x => x.to_emp,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                 });
 
             migrationBuilder.CreateTable(
@@ -554,10 +554,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_ot_feed", x => x.id);
                     table.ForeignKey(
-                        name: "FK_ot_feed_employee_profiles_by_emp",
+                        name: "FK_ot_feed_users_by_emp",
                         column: x => x.by_emp,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                 });
 
             migrationBuilder.CreateTable(
@@ -668,15 +668,15 @@ namespace KDSO.ChamCong.Data.Migrations
                     table.PrimaryKey("PK_attendance", x => new { x.user_id, x.work_date });
                     table.CheckConstraint("ck_attendance_leave_part", "leave_part in ('full','am','pm','half','hours')");
                     table.ForeignKey(
-                        name: "FK_attendance_employee_profiles_updated_by",
+                        name: "FK_attendance_users_updated_by",
                         column: x => x.updated_by,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_attendance_employee_profiles_user_id",
+                        name: "FK_attendance_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_attendance_leave_requests_leave_id",
@@ -698,10 +698,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_month_close_rows", x => new { x.ym, x.user_id });
                     table.ForeignKey(
-                        name: "FK_month_close_rows_employee_profiles_user_id",
+                        name: "FK_month_close_rows_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
                         name: "FK_month_close_rows_month_closes_ym",
                         column: x => x.ym,
@@ -735,10 +735,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         principalColumns: new[] { "user_id", "work_date" },
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
-                        name: "FK_attendance_adjustments_employee_profiles_by_emp",
+                        name: "FK_attendance_adjustments_users_by_emp",
                         column: x => x.by_emp,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                 });
 
             migrationBuilder.CreateTable(
@@ -760,10 +760,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_members", x => x.id);
                     table.ForeignKey(
-                        name: "FK_members_employee_profiles_user_id",
+                        name: "FK_members_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_members_roles_role_id",
@@ -803,15 +803,15 @@ namespace KDSO.ChamCong.Data.Migrations
                         principalColumns: new[] { "user_id", "work_date" },
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
-                        name: "FK_ot_requests_employee_profiles_approver_id",
+                        name: "FK_ot_requests_users_approver_id",
                         column: x => x.approver_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_ot_requests_employee_profiles_decided_by",
+                        name: "FK_ot_requests_users_decided_by",
                         column: x => x.decided_by,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                 });
 
             migrationBuilder.CreateTable(
@@ -863,15 +863,15 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_projects", x => x.id);
                     table.ForeignKey(
-                        name: "FK_projects_employee_profiles_manager_id",
+                        name: "FK_projects_users_manager_id",
                         column: x => x.manager_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id");
+                        principalTable: "users",
+                        principalColumn: "id");
                     table.ForeignKey(
-                        name: "FK_projects_project_profiles_parent_id",
+                        name: "FK_projects_projects_parent_id",
                         column: x => x.parent_id,
-                        principalTable: "project_profiles",
-                        principalColumn: "project_id");
+                        principalTable: "projects",
+                        principalColumn: "id");
                 });
 
             migrationBuilder.CreateTable(
@@ -897,10 +897,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_tasks", x => x.id);
                     table.ForeignKey(
-                        name: "FK_tasks_project_profiles_project_id",
+                        name: "FK_tasks_projects_project_id",
                         column: x => x.project_id,
-                        principalTable: "project_profiles",
-                        principalColumn: "project_id",
+                        principalTable: "projects",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.SetNull);
                 });
 
@@ -926,10 +926,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         principalColumns: new[] { "user_id", "work_date" },
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
-                        name: "FK_time_allocations_project_profiles_project_id",
+                        name: "FK_time_allocations_projects_project_id",
                         column: x => x.project_id,
-                        principalTable: "project_profiles",
-                        principalColumn: "project_id",
+                        principalTable: "projects",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.SetNull);
                 });
 
@@ -944,10 +944,10 @@ namespace KDSO.ChamCong.Data.Migrations
                 {
                     table.PrimaryKey("PK_task_assignees", x => new { x.task_id, x.user_id });
                     table.ForeignKey(
-                        name: "FK_task_assignees_employee_profiles_user_id",
+                        name: "FK_task_assignees_users_user_id",
                         column: x => x.user_id,
-                        principalTable: "employee_profiles",
-                        principalColumn: "user_id",
+                        principalTable: "users",
+                        principalColumn: "id",
                         onDelete: ReferentialAction.Cascade);
                     table.ForeignKey(
                         name: "FK_task_assignees_tasks_task_id",
@@ -999,7 +999,7 @@ namespace KDSO.ChamCong.Data.Migrations
                 table: "AspNetUsers",
                 column: "user_id",
                 unique: true,
-                filter: "[UserId] IS NOT NULL");
+                filter: "[user_id] IS NOT NULL");
 
             migrationBuilder.CreateIndex(
                 name: "UserNameIndex",
@@ -1237,19 +1237,19 @@ namespace KDSO.ChamCong.Data.Migrations
                 filter: "[mail_normalized] IS NOT NULL");
 
             migrationBuilder.AddForeignKey(
-                name: "FK_members_project_profiles_project_id",
+                name: "FK_members_projects_project_id",
                 table: "members",
                 column: "project_id",
-                principalTable: "project_profiles",
-                principalColumn: "project_id",
+                principalTable: "projects",
+                principalColumn: "id",
                 onDelete: ReferentialAction.Cascade);
 
             migrationBuilder.AddForeignKey(
-                name: "FK_ot_requests_project_profiles_project_id",
+                name: "FK_ot_requests_projects_project_id",
                 table: "ot_requests",
                 column: "project_id",
-                principalTable: "project_profiles",
-                principalColumn: "project_id");
+                principalTable: "projects",
+                principalColumn: "id");
 
             migrationBuilder.AddForeignKey(
                 name: "FK_project_profiles_projects_project_id",
@@ -1266,11 +1266,11 @@ namespace KDSO.ChamCong.Data.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropForeignKey(
-                name: "FK_projects_employee_profiles_manager_id",
+                name: "FK_projects_users_manager_id",
                 table: "projects");
 
             migrationBuilder.DropForeignKey(
-                name: "FK_projects_project_profiles_parent_id",
+                name: "FK_projects_projects_parent_id",
                 table: "projects");
 
             migrationBuilder.DropTable(

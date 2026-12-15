@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using KDSO.ChamCong.Import;
+using KDSO.ChamCong.Core.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace KDSO.ChamCong.Tests.Import;
@@ -22,7 +23,7 @@ public class ImportTests
         Assert.All(second.Tables.Values, c => Assert.Equal(0, c.New));
         Assert.Equal(first.Tables.ToDictionary(x => x.Key, x => x.Value.Total), second.Tables.ToDictionary(x => x.Key, x => x.Value.Total));
 
-        Assert.Equal(15, c1["employees"]);
+        Assert.Equal(15, c1["users"]);
         Assert.Equal(9, c1["attendance"]);
         Assert.Equal(6, c1["leave_requests"]);
         Assert.Equal(10, c1["leave_types"]);
@@ -47,10 +48,11 @@ public class ImportTests
         await t.ImportAsync(s, withTestData: false);
 
         await using var db = t.NewContext();
-        var a = await db.Attendance.SingleAsync(x => x.EmployeeId == "NV006" && x.WorkDate == new DateTime(2026, 12, 7));
+        var U = await db.CodesAsync();
+        var a = await db.Attendance.SingleAsync(x => x.EmployeeId == U("NV006") && x.WorkDate == new DateTime(2026, 12, 7));
         Assert.Equal(new TimeSpan(17, 30, 0), a.CheckOut);
-        Assert.Equal("Lê Văn Hòa (mới)", (await db.Employees.FindAsync("NV002"))!.Name);
-        Assert.Equal(1, await db.Attendance.CountAsync(x => x.EmployeeId == "NV006"));
+        Assert.Equal("Lê Văn Hòa (mới)", (await db.Employees.FindAsync(U("NV002")))!.Name);
+        Assert.Equal(1, await db.Attendance.CountAsync(x => x.EmployeeId == U("NV006")));
     }
 
     [Fact]
@@ -59,15 +61,16 @@ public class ImportTests
         await using var t = new ImportDb();
         var r = await t.ImportAsync(ImportDb.SampleState(), withTestData: false);
         await using var db = t.NewContext();
+        var U = await db.CodesAsync();
 
         // Ls1, Ls2, Ls3 carry "sample":1, so do the feed item Ms3.
         Assert.Equal(3, await db.LeaveRequests.CountAsync());
         Assert.False(await db.LeaveRequests.AnyAsync(l => l.Id == LeaveId("Ls1") || l.Id == LeaveId("Ls2") || l.Id == LeaveId("Ls3")));
         Assert.Equal(4, await db.GroupFeed.CountAsync());
         // Days written by those leaves are removed like the reference lApply(l,false) does.
-        Assert.False(await db.Attendance.AnyAsync(a => a.EmployeeId == "NV008"));
-        Assert.False(await db.Attendance.AnyAsync(a => a.EmployeeId == "NV009" && a.WorkDate == new DateTime(2026, 12, 10)));
-        Assert.True(await db.Attendance.AnyAsync(a => a.EmployeeId == "NV009" && a.WorkDate == new DateTime(2026, 12, 16)));
+        Assert.False(await db.Attendance.AnyAsync(a => a.EmployeeId == U("NV008")));
+        Assert.False(await db.Attendance.AnyAsync(a => a.EmployeeId == U("NV009") && a.WorkDate == new DateTime(2026, 12, 10)));
+        Assert.True(await db.Attendance.AnyAsync(a => a.EmployeeId == U("NV009") && a.WorkDate == new DateTime(2026, 12, 16)));
         Assert.Equal(6, await db.Attendance.CountAsync());
         Assert.Contains(r.Skipped, x => x.Key.Contains("dữ liệu thử"));
     }
@@ -78,11 +81,12 @@ public class ImportTests
         await using var t = new ImportDb();
         await t.ImportAsync(ImportDb.SampleState(), withTestData: true);
         await using var db = t.NewContext();
+        var U = await db.CodesAsync();
 
         Assert.Equal(6, await db.LeaveRequests.CountAsync());
         var ls3 = await db.LeaveRequests.SingleAsync(l => l.Id == LeaveId("Ls3"));
-        Assert.Equal(("NV008", "P", "ok", 2m), (ls3.EmployeeId, ls3.TypeCode, ls3.Status, ls3.Days));
-        var day = await db.Attendance.SingleAsync(a => a.EmployeeId == "NV008" && a.WorkDate == new DateTime(2026, 12, 14));
+        Assert.Equal((U("NV008"), "P", "ok", 2m), (ls3.EmployeeId, ls3.TypeCode, ls3.Status, ls3.Days));
+        var day = await db.Attendance.SingleAsync(a => a.EmployeeId == U("NV008") && a.WorkDate == new DateTime(2026, 12, 14));
         Assert.Equal(("P", "full", LeaveId("Ls3")), (day.Status, day.LeavePart, day.LeaveId));
         Assert.Equal(5, await db.GroupFeed.CountAsync());
     }
@@ -100,17 +104,19 @@ public class ImportTests
         await t.ImportAsync(s, withTestData: false);
         await using (var db = t.NewContext())
         {
-            Assert.Null(await db.Employees.FindAsync("NV900"));
-            Assert.False(await db.Attendance.AnyAsync(a => a.EmployeeId == "NV002"));
+            var U = await db.CodesAsync();
+            Assert.False(await db.Employees.AnyAsync(e => e.Code == "NV900"));
+            Assert.False(await db.Attendance.AnyAsync(a => a.EmployeeId == U("NV002")));
             Assert.Equal(4, await db.Notifications.CountAsync());
         }
 
         await t.ImportAsync(s, withTestData: true);
         await using (var db = t.NewContext())
         {
-            Assert.NotNull(await db.Employees.FindAsync("NV900"));
-            Assert.True(await db.Attendance.AnyAsync(a => a.EmployeeId == "NV900"));
-            Assert.True(await db.Attendance.AnyAsync(a => a.EmployeeId == "NV002"));
+            var U = await db.CodesAsync();
+            Assert.True(await db.Employees.AnyAsync(e => e.Code == "NV900"));
+            Assert.True(await db.Attendance.AnyAsync(a => a.EmployeeId == U("NV900")));
+            Assert.True(await db.Attendance.AnyAsync(a => a.EmployeeId == U("NV002")));
             Assert.Equal(5, await db.Notifications.CountAsync());
         }
     }
@@ -139,23 +145,26 @@ public class ImportTests
         Assert.Equal(c1, await t.CountsAsync());
 
         await using var db = t.NewContext();
+        var U = await db.CodesAsync();
         var p = await db.EmployeePauses.SingleAsync();
-        Assert.Equal(("NV010", "TS", new DateTime(2026, 10, 1)), (p.EmployeeId, p.Kind, p.FromDate));
-        var x = await db.EmployeeExits.SingleAsync();
-        Assert.Equal(("NV011", new DateTime(2026, 11, 30), "TN", "NV001"), (x.EmployeeId, x.LastDay, x.Kind, x.CreatedBy));
+        Assert.Equal((U("NV010"), "TS", new DateTime(2026, 10, 1)), (p.EmployeeId, p.Kind, p.FromDate));
+        var x = await db.Employees.SingleAsync(e => e.Code == "NV011");
+        Assert.Equal((new DateTime(2026, 11, 30), "TN", "Chuyển việc", UserStatus.Locked), (x.LeftOn, x.LeftKind, x.LeftReason, x.Status));
         var task = await db.Tasks.Include(k => k.Assignees).SingleAsync();
-        Assert.Equal(("MP001", 3, new DateTime(2026, 12, 9)), (task.ProjectId, task.Stage, task.DoneAt));
-        Assert.Equal(["NV002"], task.Assignees.Select(a => a.EmployeeId));
+        Assert.Equal((U("MP001"), 3, new DateTime(2026, 12, 9)), (task.ProjectId, task.Stage, task.DoneAt));
+        Assert.Equal([U("NV002")], task.Assignees.Select(a => a.EmployeeId));
         Assert.Contains("Cột", task.Checklist);
-        Assert.Equal("NV007", (await db.ProjectManagers.SingleAsync()).EmployeeId);
-        var al = await db.TimeAllocations.SingleAsync(a => a.EmployeeId == "NV002");
-        Assert.Equal(("MP001", 7.5m), (al.ProjectId, al.Hours));
-        Assert.NotNull((await db.Attendance.SingleAsync(a => a.EmployeeId == "NV002")).StaffEdit);
-        Assert.True(await db.MonthSubmissions.AnyAsync(m => m.EmployeeId == "NV002" && m.Ym == "2026-11"));
+        var pm = await db.Members.SingleAsync();
+        Assert.Equal((U("NV007"), AppRoles.ProjectManager), (pm.UserId, pm.RoleId));
+        Assert.Equal(U("NV007"), (await db.Projects.SingleAsync()).ManagerId);
+        var al = await db.TimeAllocations.SingleAsync(a => a.EmployeeId == U("NV002"));
+        Assert.Equal((U("MP001"), 7.5m), (al.ProjectId, al.Hours));
+        Assert.NotNull((await db.Attendance.SingleAsync(a => a.EmployeeId == U("NV002"))).StaffEdit);
+        Assert.True(await db.MonthSubmissions.AnyAsync(m => m.EmployeeId == U("NV002") && m.Ym == "2026-11"));
         var close = await db.MonthCloses.SingleAsync();
-        Assert.Equal("auto", close.ClosedBy);
+        Assert.Null(close.ClosedBy); // auto close: no actor
         var row = await db.MonthCloseRows.SingleAsync();
-        Assert.Equal("NV002", row.EmployeeId);
+        Assert.Equal(U("NV002"), row.EmployeeId);
         Assert.DoesNotContain("\"se\"", row.Snapshot);
         Assert.Contains("\"ed\"", row.Snapshot);
         Assert.Contains("cong", row.StaffEdits);
@@ -175,14 +184,15 @@ public class ImportTests
         await using var t = new ImportDb();
         await t.ImportAsync(s, withTestData: false);
         await using var db = t.NewContext();
+        var U = await db.CodesAsync();
 
-        var e = await db.Employees.ToDictionaryAsync(x => x.Id);
+        var e = await db.Employees.ToDictionaryAsync(x => x.Code);
         Assert.True(e["NV007"].IsAdmin);
         Assert.False(e["NV001"].IsAdmin);
         Assert.True(e["NV012"].IsGm);   // cfg.mgrs
         Assert.True(e["NV005"].IsGm);   // emp.gm
         Assert.True(e["NV009"].IsPm);
-        Assert.Equal("NV007", e["NV002"].ManagerId);
+        Assert.Equal(e["NV007"].Id, e["NV002"].ManagerId);
         Assert.Null(e["NV001"].ManagerId);
         Assert.Equal(1, e["NV001"].Sort);
 
@@ -198,13 +208,13 @@ public class ImportTests
         Assert.True((await db.LeaveTypes.FindAsync("VS"))!.Bhxh);
 
         var ot = await db.OtRequests.SingleAsync();
-        Assert.Equal(("NV013", "wait", "NV005"), (ot.EmployeeId, ot.Status, ot.ApproverId));
+        Assert.Equal((U("NV013"), "wait", (int?)U("NV005")), (ot.EmployeeId, ot.Status, ot.ApproverId));
         Assert.Equal(new TimeSpan(17, 30, 0), ot.FromTime);
         Assert.Equal(new DateTimeOffset(2026, 12, 8, 22, 50, 0, TimeSpan.FromHours(7)), ot.RequestedAt);
 
-        var proxy = await db.AttendanceAdjustments.SingleAsync(a => a.EmployeeId == "NV009");
-        Assert.Equal(("proxy", (string?)null), (proxy.Kind, proxy.ByEmp));
-        var hist = await db.EmployeeHistory.SingleAsync(h => h.EmployeeId == "NV015");
+        var proxy = await db.AttendanceAdjustments.SingleAsync(a => a.EmployeeId == U("NV009"));
+        Assert.Equal(("proxy", (int?)null), (proxy.Kind, proxy.ByEmp));
+        var hist = await db.EmployeeHistory.SingleAsync(h => h.EmployeeId == U("NV015"));
         Assert.Equal("create", hist.Action);
         Assert.Contains("Bộ phận", hist.Changes);
     }

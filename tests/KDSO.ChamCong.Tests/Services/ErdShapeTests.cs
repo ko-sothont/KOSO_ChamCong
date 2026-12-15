@@ -60,6 +60,21 @@ public sealed class ErdShapeTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Foreign_keys_point_to_users_and_projects_not_profile_tables()
+    {
+        // Old-module users without a profile row must still be usable as members / actors.
+        var targets = await Strings("select distinct object_name(f.referenced_object_id) as [Value] from sys.foreign_keys f where object_name(f.parent_object_id) not in ('employee_profiles','project_profiles')");
+        Assert.DoesNotContain("employee_profiles", targets);
+        Assert.DoesNotContain("project_profiles", targets);
+        Assert.Contains("users", targets);
+        Assert.Contains("projects", targets);
+        var mgr = await Strings("select object_name(f.referenced_object_id) as [Value] from sys.foreign_keys f join sys.foreign_key_columns c on c.constraint_object_id = f.object_id where col_name(c.parent_object_id, c.parent_column_id) = 'manager_user_id'");
+        Assert.Equal(["users"], mgr);
+        var ck = await Strings("select name as [Value] from sys.check_constraints where object_name(parent_object_id) = 'project_profiles'");
+        Assert.Contains("ck_project_profiles_status", ck);
+    }
+
+    [Fact]
     public async Task Project_manager_role_is_seeded()
     {
         await using var db = Db();

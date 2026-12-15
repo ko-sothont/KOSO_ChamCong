@@ -7,12 +7,16 @@ using KDSO.ChamCong.Data.Services;
 using KDSO.ChamCong.Web;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using static KDSO.ChamCong.Tests.TestIds;
 
 namespace KDSO.ChamCong.Tests.Services;
 
 /// <summary>Throwaway LocalDB database with a small company: Admin, Việt (general manager), B (PM) with A and C.</summary>
 public sealed class OrgDbFixture : IAsyncLifetime
 {
+    /// <summary>Fixed users.id per code (inserted with IDENTITY_INSERT).</summary>
+    public static readonly Dictionary<string, int> I = new() { ["NV001"] = 1, ["VIET"] = 2, ["NVB"] = 3, ["NVA"] = 4, ["NVC"] = 5 };
+
     public string Cs { get; } =
         $"Server=(localdb)\\MSSQLLocalDB;Database=KdsoTest_Org_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
 
@@ -26,7 +30,7 @@ public sealed class OrgDbFixture : IAsyncLifetime
         var i = 0;
         Employee E(string id, string name, string? mgr, bool admin = false, bool gm = false, bool pm = false) => new()
         {
-            Id = id, Name = name, Email = id.ToLowerInvariant() + "@test.local", ManagerId = mgr, IsAdmin = admin, IsGm = gm, IsPm = pm,
+            Id = I[id], Code = id, Name = name, Email = id.ToLowerInvariant() + "@test.local", ManagerId = mgr == null ? null : I[mgr], IsAdmin = admin, IsGm = gm, IsPm = pm,
             Sort = ++i, JoinDate = new DateTime(2025, 1, 1),
         };
         db.Employees.AddRange(
@@ -35,9 +39,9 @@ public sealed class OrgDbFixture : IAsyncLifetime
             E("NVB", "Lê Văn B", null, pm: true),
             E("NVA", "Nguyễn Văn A", "NVB"),
             E("NVC", "Phạm Thị C", "NVB"));
-        await db.SaveChangesAsync();
-        db.Attendance.Add(new Attendance { EmployeeId = "NVA", WorkDate = new DateTime(2026, 12, 1), CheckIn = new(8, 0, 0), CheckOut = new(17, 30, 0) });
-        db.Attendance.Add(new Attendance { EmployeeId = "NVC", WorkDate = new DateTime(2026, 12, 1), CheckIn = new(8, 0, 0), CheckOut = new(17, 30, 0) });
+        await db.SaveWithIdsAsync("users");
+        db.Attendance.Add(new Attendance { EmployeeId = I["NVA"], WorkDate = new DateTime(2026, 12, 1), CheckIn = new(8, 0, 0), CheckOut = new(17, 30, 0) });
+        db.Attendance.Add(new Attendance { EmployeeId = I["NVC"], WorkDate = new DateTime(2026, 12, 1), CheckIn = new(8, 0, 0), CheckOut = new(17, 30, 0) });
         await db.SaveChangesAsync();
     }
 
@@ -50,6 +54,8 @@ public sealed class OrgDbFixture : IAsyncLifetime
 
 public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixture>
 {
+    private static Dictionary<string, int> I => OrgDbFixture.I;
+
     private sealed class User(string email) : IUserContext
     {
         public Task<ClaimsPrincipal> GetUserAsync() => Task.FromResult(new ClaimsPrincipal(new ClaimsIdentity(
@@ -67,7 +73,7 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
             new AttendanceService(fx.NewDb(), access, notifier));
     }
 
-    private static readonly string[] AllIds = ["NV001", "VIET", "NVB", "NVA", "NVC"];
+    private static readonly int[] AllIds = [.. OrgDbFixture.I.Values];
 
     [Fact]
     public async Task C3_general_manager_sees_everyone_and_full_tabs()
@@ -94,7 +100,7 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
         var a = As("NVA");
         await a.Access.LoadAsync();
         Assert.False(a.Access.Full());
-        Assert.Equal(["NVA"], a.Access.VisibleEmployees().Select(e => e.Id));
+        Assert.Equal([I["NVA"]], a.Access.VisibleEmployees().Select(e => e.Id));
         Assert.DoesNotContain("to-chuc", Tabs.Visible(a.Access).Select(t => t.Slug));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => a.Emps.OrgAsync());
     }
@@ -111,10 +117,10 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Settings.AddLeaveTypeAsync("Nghỉ thử", null, true, false, null, false));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Settings.DeleteLeaveTypeAsync("X"));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Settings.ExportJsonAsync());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Emps.MoveAsync("NVC", EmployeeService.ToNone));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => x.Emps.MoveAsync(I["NVC"], EmployeeService.ToNone));
         await using var db = fx.NewDb();
         Assert.NotEqual(99, (await db.CompanySettings.FirstAsync()).GraceMin);
-        Assert.Equal("NVB", (await db.Employees.FindAsync("NVC"))!.ManagerId);
+        Assert.Equal(I["NVB"], (await db.Employees.FindAsync(I["NVC"]))!.ManagerId);
     }
 
     [Fact]
@@ -154,19 +160,19 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
     public async Task Admin_moves_in_org_chart_with_history_and_no_cycles()
     {
         var adm = As("NV001");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.MoveAsync("NVB", "NVA")); // A is under B
-        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.MoveAsync("NVA", "NVA"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.MoveAsync("NVA", "NVB")); // already there
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.MoveAsync(I["NVB"], "NVA")); // A is under B
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.MoveAsync(I["NVA"], "NVA"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.MoveAsync(I["NVA"], "NVB")); // already there
         try
         {
-            var msg = await adm.Emps.MoveAsync("NVC", "NVA");
+            var msg = await adm.Emps.MoveAsync(I["NVC"], "NVA");
             Assert.Equal("Phạm Thị C → báo cáo cho Nguyễn Văn A. Quyền duyệt đã cập nhật theo sơ đồ", msg);
             await using var db = fx.NewDb();
-            Assert.Equal("NVA", (await db.Employees.FindAsync("NVC"))!.ManagerId);
-            var h = await db.EmployeeHistory.Where(x => x.EmployeeId == "NVC" && x.Action == "org").OrderByDescending(x => x.At).FirstAsync();
+            Assert.Equal(I["NVA"], (await db.Employees.FindAsync(I["NVC"]))!.ManagerId);
+            var h = await db.EmployeeHistory.Where(x => x.EmployeeId == I["NVC"] && x.Action == "org").OrderByDescending(x => x.At).FirstAsync();
             Assert.Equal(["Quản lý trực tiếp", "NVB", "NVA"], JsonSerializer.Deserialize<string[][]>(h.Changes)![0]);
         }
-        finally { await adm.Emps.MoveAsync("NVC", "NVB"); }
+        finally { await adm.Emps.MoveAsync(I["NVC"], "NVB"); }
     }
 
     [Fact]
@@ -175,17 +181,17 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
         var adm = As("NV001");
         try
         {
-            Assert.Equal("Phạm Thị C → cấp PM. Quyền duyệt đã cập nhật theo sơ đồ", await adm.Emps.MoveAsync("NVC", EmployeeService.ToPm));
+            Assert.Equal("Phạm Thị C → cấp PM. Quyền duyệt đã cập nhật theo sơ đồ", await adm.Emps.MoveAsync(I["NVC"], EmployeeService.ToPm));
             await using (var db = fx.NewDb())
             {
-                var c = (await db.Employees.FindAsync("NVC"))!;
+                var c = (await db.Employees.FindAsync(I["NVC"]))!;
                 Assert.Null(c.ManagerId); Assert.True(c.IsPm); Assert.False(c.IsGm);
             }
-            await adm.Emps.MoveAsync("NVC", EmployeeService.ToGm);
+            await adm.Emps.MoveAsync(I["NVC"], EmployeeService.ToGm);
             await adm.Access.LoadAsync(force: true);
-            Assert.Contains("NVC", adm.Access.Seniors());
+            Assert.Contains(I["NVC"], adm.Access.Seniors());
         }
-        finally { await adm.Emps.MoveAsync("NVC", "NVB"); }
+        finally { await adm.Emps.MoveAsync(I["NVC"], "NVB"); }
     }
 
     [Fact]
@@ -195,7 +201,10 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
         using var doc = JsonDocument.Parse(json);
         var tables = doc.RootElement.GetProperty("tables");
         foreach (var t in AppDbContext.ErdTables) Assert.True(tables.TryGetProperty(t, out _), t);
-        Assert.Equal(5, tables.GetProperty("employees").GetArrayLength());
+        Assert.Equal(5, tables.GetProperty("users").GetArrayLength());
+        Assert.Equal("NVA", tables.GetProperty("employee_profiles").EnumerateArray().Single(r => r.GetProperty("user_id").GetInt32() == I["NVA"]).GetProperty("code").GetString());
+        Assert.DoesNotContain("hashed_password", json);
+        Assert.DoesNotContain("security_stamp", json);
         Assert.Equal("08:00", tables.GetProperty("attendance")[0].GetProperty("check_in").GetString());
         Assert.DoesNotContain("PasswordHash", json);
     }

@@ -8,43 +8,43 @@ namespace KDSO.ChamCong.Tests.Rules;
 public class ProjectRulesTests
 {
     // Org: NV002 (PM, no manager) manages NV003 and NV004. NV005 is in another team.
-    private static readonly Dictionary<string, string?> Mgr = new()
+    private static readonly Dictionary<int, int?> Mgr = new()
     {
-        ["NV001"] = null, ["NV002"] = null, ["NV003"] = "NV002", ["NV004"] = "NV002", ["NV005"] = null,
+        [1] = null, [2] = null, [3] = 2, [4] = 2, [5] = null,
     };
 
-    private static bool Vis(string me, string target)
+    private static bool Vis(int me, int target)
     {
         if (target == me) return true;
         var m = Mgr.GetValueOrDefault(target);
-        while (m != null) { if (m == me) return true; m = Mgr.GetValueOrDefault(m); }
+        while (m != null) { if (m == me) return true; m = Mgr.GetValueOrDefault(m.Value); }
         return false;
     }
 
-    private static readonly (string, IEnumerable<string>)[] Projects =
+    private static readonly (int, IEnumerable<int>)[] Projects =
     [
-        ("DA001", ["NV002"]),
-        ("DA002", []),
-        ("DA003", ["NV005"]),
+        (101, [2]),
+        (102, []),
+        (103, [5]),
     ];
 
-    private static readonly (string?, IEnumerable<string>)[] Tasks =
+    private static readonly (int?, IEnumerable<int>)[] Tasks =
     [
-        ("DA002", ["NV003"]),
-        ("DA003", ["NV005"]),
-        (null, ["NV004"]),
+        (102, [3]),
+        (103, [5]),
+        (null, [4]),
     ];
 
-    private static readonly (string, string?)[] Allocs = [("NV004", "DA003"), ("NV005", "DA003")];
+    private static readonly (int, int?)[] Allocs = [(4, 103), (5, 103)];
 
-    private static ProjectScope Scope(string? me, bool full = false, (string, string?)[]? extraRefs = null)
+    private static ProjectScope Scope(int? me, bool full = false, (int, int?)[]? extraRefs = null)
     {
         var refs = Allocs.Concat(extraRefs ?? []).ToList();
         var mine = ProjectScope.MyProjectsOf(me, Projects, Tasks, refs);
-        return new ProjectScope(full, me, mine, t => full || me != null && Vis(me, t), ProjectScope.MatesOf(mine, Projects, Tasks, Allocs));
+        return new ProjectScope(full, me, mine, t => full || me != null && Vis(me.Value, t), ProjectScope.MatesOf(mine, Projects, Tasks, Allocs));
     }
 
-    private static TaskItem Task(string? project, params string[] who) => new()
+    private static TaskItem Task(int? project, params int[] who) => new()
     {
         Id = "T1", ProjectId = project, Assignees = who.Select(w => new TaskAssignee { TaskId = "T1", EmployeeId = w }).ToList(),
     };
@@ -52,58 +52,58 @@ public class ProjectRulesTests
     [Fact]
     public void MyProjects_come_from_pm_tasks_allocations_and_ot()
     {
-        Assert.Equal(["DA001"], Scope("NV002").MyProjects.OrderBy(x => x));
-        Assert.Equal(["DA002"], Scope("NV003").MyProjects.OrderBy(x => x));
-        Assert.Equal(["DA003"], Scope("NV004").MyProjects.OrderBy(x => x)); // allocation only
-        Assert.Equal(["DA001", "DA002"], Scope("NV003", extraRefs: [("NV003", "DA001")]).MyProjects.OrderBy(x => x)); // OT request
+        Assert.Equal([101], Scope(2).MyProjects.OrderBy(x => x));
+        Assert.Equal([102], Scope(3).MyProjects.OrderBy(x => x));
+        Assert.Equal([103], Scope(4).MyProjects.OrderBy(x => x)); // allocation only
+        Assert.Equal([101, 102], Scope(3, extraRefs: [(3, 101)]).MyProjects.OrderBy(x => x)); // OT request
         Assert.Empty(Scope(null).MyProjects);
     }
 
     [Fact]
     public void SeeProject_full_sees_all_staff_only_their_projects()
     {
-        var admin = Scope("NV001", full: true);
-        Assert.True(admin.SeeProject("DA001"));
-        Assert.True(admin.SeeProject("DA003"));
+        var admin = Scope(1, full: true);
+        Assert.True(admin.SeeProject(101));
+        Assert.True(admin.SeeProject(103));
 
-        var staff = Scope("NV003");
-        Assert.True(staff.SeeProject("DA002"));
-        Assert.False(staff.SeeProject("DA001"));
-        Assert.False(staff.SeeProject("DA003"));
+        var staff = Scope(3);
+        Assert.True(staff.SeeProject(102));
+        Assert.False(staff.SeeProject(101));
+        Assert.False(staff.SeeProject(103));
 
-        var pm = Scope("NV002");
-        Assert.True(pm.SeeProject("DA001"));
-        Assert.False(pm.SeeProject("DA002")); // a subordinate's project is not the PM's project
+        var pm = Scope(2);
+        Assert.True(pm.SeeProject(101));
+        Assert.False(pm.SeeProject(102)); // a subordinate's project is not the PM's project
     }
 
     [Fact]
     public void SeeTask_assignee_visible_or_project_mine()
     {
-        var pm = Scope("NV002");
-        Assert.True(pm.SeeTask(Task("DA002", "NV003")));  // subordinate's task
-        Assert.True(pm.SeeTask(Task(null, "NV004")));     // subordinate's internal task
-        Assert.True(pm.SeeTask(Task("DA001")));           // unassigned task of a project he manages
-        Assert.False(pm.SeeTask(Task("DA003", "NV005"))); // other team, other project
+        var pm = Scope(2);
+        Assert.True(pm.SeeTask(Task(102, 3)));  // subordinate's task
+        Assert.True(pm.SeeTask(Task(null, 4)));     // subordinate's internal task
+        Assert.True(pm.SeeTask(Task(101)));           // unassigned task of a project he manages
+        Assert.False(pm.SeeTask(Task(103, 5))); // other team, other project
 
-        var staff = Scope("NV003");
-        Assert.True(staff.SeeTask(Task("DA002", "NV003")));
-        Assert.True(staff.SeeTask(Task("DA002")));         // unassigned task in my project
-        Assert.False(staff.SeeTask(Task(null, "NV004")));  // colleague's internal task
-        Assert.False(staff.SeeTask(Task("DA001", "NV002")));
+        var staff = Scope(3);
+        Assert.True(staff.SeeTask(Task(102, 3)));
+        Assert.True(staff.SeeTask(Task(102)));         // unassigned task in my project
+        Assert.False(staff.SeeTask(Task(null, 4)));  // colleague's internal task
+        Assert.False(staff.SeeTask(Task(101, 2)));
 
-        var colleague = Scope("NV004"); // allocated hours to DA003
-        Assert.True(colleague.SeeTask(Task("DA003", "NV005")));
+        var colleague = Scope(4); // allocated hours to DA003
+        Assert.True(colleague.SeeTask(Task(103, 5)));
 
-        Assert.True(Scope("NV001", full: true).SeeTask(Task("DA003", "NV005")));
-        Assert.False(Scope(null).SeeTask(Task("DA002")));
+        Assert.True(Scope(1, full: true).SeeTask(Task(103, 5)));
+        Assert.False(Scope(null).SeeTask(Task(102)));
     }
 
     [Fact]
     public void Mates_are_people_of_my_projects()
     {
-        Assert.Equal(["NV003"], Scope("NV003").Mates.OrderBy(x => x));
-        Assert.Equal(["NV004", "NV005"], Scope("NV004").Mates.OrderBy(x => x));
-        Assert.Equal(["NV002"], Scope("NV002").Mates.OrderBy(x => x));
+        Assert.Equal([3], Scope(3).Mates.OrderBy(x => x));
+        Assert.Equal([4, 5], Scope(4).Mates.OrderBy(x => x));
+        Assert.Equal([2], Scope(2).Mates.OrderBy(x => x));
     }
 
     // ===== Allocation =====
@@ -162,12 +162,12 @@ public class ProjectRulesTests
     [Fact]
     public void Default_allocation_uses_default_work_and_first_category()
     {
-        var e = new Employee { Id = "NV003", DefaultWork = "p:DA001" };
-        var a = AllocationRules.Default(e, DefaultSeed.DefaultCategories, 8);
-        Assert.Equal("DA001", a.ProjectId);
+        var e = new Employee { Id = 3, Code = "NV003", DefaultWork = "p:DA001" };
+        var a = AllocationRules.Default(e, DefaultSeed.DefaultCategories, 8, c => c == "DA001" ? 101 : null);
+        Assert.Equal(101, a.ProjectId);
         Assert.Equal(DefaultSeed.DefaultCategories[0], a.Category);
         Assert.Equal(8, a.Hours);
-        Assert.Null(AllocationRules.Default(new Employee { DefaultWork = "p:" }, [], 1).ProjectId);
+        Assert.Null(AllocationRules.Default(new Employee { DefaultWork = "p:" }, [], 1, _ => 1).ProjectId);
     }
 
     // ===== Kanban helpers =====

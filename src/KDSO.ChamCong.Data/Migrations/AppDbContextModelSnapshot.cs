@@ -1709,7 +1709,7 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasIndex("UserId")
                         .IsUnique()
-                        .HasFilter("[UserId] IS NOT NULL");
+                        .HasFilter("[user_id] IS NOT NULL");
 
                     b.ToTable("AspNetUsers", (string)null);
                 });

@@ -42,12 +42,12 @@ public class ParityTests
 
         Eq("công chuẩn", expected["std"]!.GetValue<string>(), Fmt.Num(grid.StdDays));
         var rows = expected["rows"]!.AsArray();
-        Eq("số dòng", string.Join(",", rows.Select(r => r!["id"]!.GetValue<string>())), string.Join(",", grid.Rows.Select(r => r.Emp.Id)));
+        Eq("số dòng", string.Join(",", rows.Select(r => r!["id"]!.GetValue<string>())), string.Join(",", grid.Rows.Select(r => r.Emp.Code)));
 
         foreach (var er in rows)
         {
             var id = er!["id"]!.GetValue<string>();
-            var row = grid.Rows.FirstOrDefault(r => r.Emp.Id == id);
+            var row = grid.Rows.FirstOrDefault(r => r.Emp.Code == id);
             if (row == null) { diffs.Add($"{id}: không có trong bảng công"); continue; }
             Eq($"{id} trạng thái", er["state"]!.GetValue<string>(), row.EmpState);
             var cells = er["cells"]!.AsObject();

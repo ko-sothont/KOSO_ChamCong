@@ -230,6 +230,9 @@ public sealed class SettingsService(AppDbContext db, AccessService access, Chang
     /// "Xuất toàn bộ dữ liệu (JSON)": every ERD table, columns by their SQL names. Identity tables
     /// (password hashes) are not exported.
     /// </summary>
+    /// <summary>Password material of users (shared with the old module) never leaves the database.</summary>
+    private static bool NotExported(string column) => column is "hashed_password" or "salt" or "security_stamp";
+
     public async Task<string> ExportJsonAsync()
     {
         await NeedAdminAsync();
@@ -237,11 +240,15 @@ public sealed class SettingsService(AppDbContext db, AccessService access, Chang
         async Task Add<T>(IQueryable<T> q) where T : class
         {
             var et = db.Model.FindEntityType(typeof(T))!;
-            var props = et.GetProperties().Where(p => p.PropertyInfo != null).ToList();
             var rows = await q.AsNoTracking().ToListAsync();
-            tables[et.GetTableName()!] = rows.Select(r => props.ToDictionary(
-                p => p.GetColumnName(),
-                p => Plain(p.PropertyInfo!.GetValue(r)))).ToList();
+            // One entry per table: users + employee_profiles and projects + project_profiles are split entities.
+            foreach (var tm in et.GetTableMappings())
+            {
+                var cols = tm.ColumnMappings.Where(c => c.Property.PropertyInfo != null && !NotExported(c.Column.Name)).ToList();
+                tables[tm.Table.Name] = rows.Select(r => cols.ToDictionary(
+                    c => c.Column.Name,
+                    c => Plain(c.Property.PropertyInfo!.GetValue(r)))).ToList();
+            }
         }
         await Add(db.CompanySettings);
         await Add(db.LeaveTypes);

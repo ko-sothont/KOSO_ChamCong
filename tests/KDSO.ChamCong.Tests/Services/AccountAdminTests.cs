@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using static KDSO.ChamCong.Tests.TestIds;
 
 namespace KDSO.ChamCong.Tests.Services;
 
@@ -47,9 +48,9 @@ public sealed class AccountAdminTests : IAsyncLifetime
         await DefaultSeed.EnsureAsync(db, null);
         var i = 0;
         foreach (var (id, admin) in new[] { ("NV001", true), ("NV002", false), ("NV003", false) })
-            db.Employees.Add(new Employee { Id = id, Name = "Người " + id, Email = id.ToLowerInvariant() + "@demo.local", IsAdmin = admin, Sort = ++i });
-        db.Employees.Add(new Employee { Id = "NV004", Name = "Không email", Sort = ++i });
-        await db.SaveChangesAsync();
+            db.Employees.Add(new Employee { Id = E(id), Code = id, Name = "Người " + id, Email = id.ToLowerInvariant() + "@demo.local", IsAdmin = admin, Sort = ++i });
+        db.Employees.Add(new Employee { Id = E("NV004"), Code = "NV004", Name = "Không email", Sort = ++i });
+        await db.SaveWithIdsAsync("users");
 
         var users = _sp.CreateScope().ServiceProvider.GetRequiredService<UserManager<AppUser>>();
         foreach (var id in new[] { "NV001", "NV002" })
@@ -70,48 +71,48 @@ public sealed class AccountAdminTests : IAsyncLifetime
     public async Task Lists_every_employee_with_account_state()
     {
         var rows = await As("NV001").AccountsAsync();
-        Assert.Equal(AccountState.Active, rows.Single(r => r.EmpId == "NV002").State);
-        Assert.Equal(AccountState.NoCode, rows.Single(r => r.EmpId == "NV003").State);
-        Assert.Equal(AccountState.NoEmail, rows.Single(r => r.EmpId == "NV004").State);
+        Assert.Equal(AccountState.Active, rows.Single(r => r.EmpId == E("NV002")).State);
+        Assert.Equal(AccountState.NoCode, rows.Single(r => r.EmpId == E("NV003")).State);
+        Assert.Equal(AccountState.NoEmail, rows.Single(r => r.EmpId == E("NV004")).State);
 
-        await As("NV001").IssueActivationCodeAsync("NV003");
-        Assert.Equal(AccountState.Pending, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == "NV003").State);
+        await As("NV001").IssueActivationCodeAsync(E("NV003"));
+        Assert.Equal(AccountState.Pending, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == E("NV003")).State);
         _time.Advance(TimeSpan.FromDays(8));
-        Assert.Equal(AccountState.Expired, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == "NV003").State);
+        Assert.Equal(AccountState.Expired, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == E("NV003")).State);
     }
 
     [Fact]
     public async Task Lock_blocks_sign_in_until_unlocked_and_is_logged()
     {
         var admin = As("NV001");
-        await admin.LockAsync("NV002");
+        await admin.LockAsync(E("NV002"));
         Assert.Equal(LoginCheck.Disabled, await As("NV001").CheckAsync("nv002@demo.local"));
-        Assert.Equal(AccountState.Disabled, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == "NV002").State);
+        Assert.Equal(AccountState.Disabled, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == E("NV002")).State);
         Assert.Equal("Tài khoản đã bị Admin khoá. Liên hệ Admin.", await As("NV001").ActivateAsync("nv002@demo.local", "000000", "abc12345", "abc12345"));
 
-        await As("NV001").UnlockAsync("NV002");
+        await As("NV001").UnlockAsync(E("NV002"));
         Assert.Equal(LoginCheck.Ok, await As("NV001").CheckAsync("nv002@demo.local"));
 
         await using var db = Db();
-        var hist = await db.EmployeeHistory.Where(h => h.EmployeeId == "NV002" && h.Action == "account").OrderBy(h => h.At).ToListAsync();
+        var hist = await db.EmployeeHistory.Where(h => h.EmployeeId == E("NV002") && h.Action == "account").OrderBy(h => h.At).ToListAsync();
         Assert.Equal(2, hist.Count);
         Assert.Contains("Đã khoá", hist[0].Changes);
-        Assert.All(hist, h => Assert.Equal("NV001", h.ByEmp));
+        Assert.All(hist, h => Assert.Equal(E("NV001"), h.ByEmp));
     }
 
     [Fact]
     public async Task Only_admin_manages_accounts_and_admin_cannot_lock_self()
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => As("NV002").AccountsAsync());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => As("NV002").LockAsync("NV001"));
-        await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV001").LockAsync("NV001"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => As("NV002").LockAsync(E("NV001")));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV001").LockAsync(E("NV001")));
     }
 
     [Fact]
     public async Task Last_login_is_recorded()
     {
         await As("NV001").RecordLoginAsync("NV002@demo.local");
-        var row = (await As("NV001").AccountsAsync()).Single(r => r.EmpId == "NV002");
+        var row = (await As("NV001").AccountsAsync()).Single(r => r.EmpId == E("NV002"));
         Assert.Equal(_time.GetUtcNow(), row.LastLogin);
     }
 }

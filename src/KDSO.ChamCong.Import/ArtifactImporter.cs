@@ -27,7 +27,8 @@ public sealed class ImportReport
 
 /// <summary>
 /// Loads the JSON exported by the old artifact (Cài đặt → "Xuất toàn bộ dữ liệu (JSON)") into every table.
-/// Idempotent: rows are upserted by natural keys (employee id, (employee, date), request ids, ...);
+/// Idempotent: rows are upserted by natural keys (employee code or email, project code, (employee, date), request ids, ...);
+/// codes from the export (NV001, DA001) are mapped to users.id / projects.id;
 /// rows without a natural key in SQL get a deterministic id derived from their key in the export.
 /// Nothing is deleted. Login accounts are not created.
 /// </summary>
@@ -51,11 +52,13 @@ public sealed class ArtifactImporter(AppDbContext db)
         ["R"] = "Việc riêng có lương", ["X"] = "Khác", ["L"] = "Nghỉ lễ", ["V"] = "Vắng không phép",
     };
 
+    private static DateTime Today => TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, Data.Services.VnClock.Zone).Date;
+
     private readonly ImportReport _r = new();
     private bool _withTest;
-    private readonly HashSet<string> _emps = new();      // employees present after import
-    private readonly HashSet<string> _projects = new();
-    private readonly Dictionary<string, string?> _taskProject = new();
+    private readonly Dictionary<string, int> _emps = new();     // employee code → users.id, after import
+    private readonly Dictionary<string, int> _projects = new(); // project code → projects.id
+    private readonly Dictionary<string, int?> _taskProject = new();
     private readonly HashSet<string> _testLeaves = new(); // leave ids skipped as test data
     private readonly HashSet<Guid> _leaves = new();
 
@@ -120,12 +123,12 @@ public sealed class ArtifactImporter(AppDbContext db)
     }
 
     /// <summary>Employee reference for by/created_by columns: "owner" (and unknown) → null = owner.</summary>
-    private static string? By(JsonNode? n) => n.Text() is { } s && s != Owner ? s : null;
+    private int? By(JsonNode? n) => n.Text() is { } s && s != Owner && _emps.TryGetValue(s, out var id) ? id : null;
 
     /// <summary>Employee reference for a foreign key column: only employees that exist.</summary>
-    private string? EmpRef(JsonNode? n) => n.Text() is { } s && _emps.Contains(s) ? s : null;
+    private int? EmpRef(JsonNode? n) => n.Text() is { } s && _emps.TryGetValue(s, out var id) ? id : null;
 
-    private string? ProjectRef(string? id) => id != null && _projects.Contains(id) ? id : null;
+    private int? ProjectRef(string? code) => code != null && _projects.TryGetValue(code, out var id) ? id : null;
 
     /// <summary>"NV001|2026-12-07" → ("NV001", "2026-12-07").</summary>
     private static bool SplitKey(string? k, out string emp, out string rest)
@@ -213,8 +216,8 @@ public sealed class ArtifactImporter(AppDbContext db)
         var cfg = s["cfg"]!;
         var admins = cfg["admins"].Items().Select(x => x.Str()).ToHashSet();
         var mgrs = cfg["mgrs"].Items().Select(x => x.Str()).ToHashSet();
-        var map = await db.Employees.ToDictionaryAsync(e => e.Id);
-        var emails = map.Values.Where(e => e.Email != null).ToDictionary(e => e.Email!.ToLowerInvariant(), e => e.Id);
+        var map = await db.Employees.ToDictionaryAsync(e => e.Code);
+        var emails = map.Values.Where(e => e.Email != null).ToDictionary(e => e.Email!.ToLowerInvariant(), e => e.Code);
         var src = new List<(JsonNode Node, Employee Emp)>();
         var i = 0;
         foreach (var n in s["emps"].Items())
@@ -223,8 +226,17 @@ public sealed class ArtifactImporter(AppDbContext db)
             var id = n["id"].Text();
             if (id == null) { _r.Skip("employees: thiếu mã"); continue; }
             if (Skip(n, "employees")) continue;
-            if (src.Any(x => x.Emp.Id == id)) { _r.Skip("employees: trùng mã"); continue; }
-            var x = Upsert("employees", map, id, () => new Employee { Id = id });
+            if (src.Any(x => x.Emp.Code == id)) { _r.Skip("employees: trùng mã"); continue; }
+            // Same person already in the database under another code (matched by email): update that row.
+            if (!map.ContainsKey(id) && n["email"].Text()?.ToLowerInvariant() is { } em0 && emails.TryGetValue(em0, out var oldCode)
+                && map.TryGetValue(oldCode, out var same) && src.All(x => x.Emp != same))
+            {
+                map.Remove(oldCode);
+                same.Code = id;
+                map[id] = same;
+                emails[em0] = id;
+            }
+            var x = Upsert("users", map, id, () => new Employee { Code = id, CreatedAt = DateTimeOffset.UtcNow });
             x.Name = n["name"].Text() ?? id;
             var email = n["email"].Text()?.ToLowerInvariant();
             if (email != null && emails.TryGetValue(email, out var other) && other != id)
@@ -249,23 +261,21 @@ public sealed class ArtifactImporter(AppDbContext db)
             x.ContractEnd = n["cend"].Date();
             x.Sort = i;
             x.ManagerId = null; // set below, once every employee exists
-            _emps.Add(id);
             src.Add((n, x));
         }
-        foreach (var e in map.Keys) _emps.Add(e);
         await db.SaveChangesAsync();
+        foreach (var (code, e) in map) _emps[code] = e.Id;
 
         foreach (var (n, x) in src)
         {
             var m = n["mgr"].Text();
-            x.ManagerId = m != null && m != x.Id && _emps.Contains(m) ? m : null;
-            if (m != null && x.ManagerId == null) _r.Warnings.Add($"{x.Id}: quản lý {m} không có trong dữ liệu, bỏ trống.");
+            x.ManagerId = m != null && m != x.Code && _emps.TryGetValue(m, out var mid) ? mid : null;
+            if (m != null && x.ManagerId == null) _r.Warnings.Add($"{x.Code}: quản lý {m} không có trong dữ liệu, bỏ trống.");
         }
         await db.SaveChangesAsync();
 
         // pauses, exits, history
         var pauses = await db.EmployeePauses.ToDictionaryAsync(p => p.Id);
-        var exits = await db.EmployeeExits.ToDictionaryAsync(p => p.EmployeeId);
         var hist = await db.EmployeeHistory.ToDictionaryAsync(p => p.Id);
         foreach (var (n, x) in src)
         {
@@ -275,7 +285,7 @@ public sealed class ArtifactImporter(AppDbContext db)
                 j++;
                 var from = p["from"].Date();
                 if (from == null) { _r.Skip("employee_pauses: thiếu ngày bắt đầu"); continue; }
-                var id = J.Gid("pause", x.Id, j, from.Value.ToString("yyyy-MM-dd"));
+                var id = J.Gid("pause", x.Code, j, from.Value.ToString("yyyy-MM-dd"));
                 var y = Upsert("employee_pauses", pauses, id, () => new EmployeePause { Id = id, EmployeeId = x.Id });
                 y.Kind = p["type"].Text() ?? "K";
                 y.FromDate = from.Value;
@@ -287,18 +297,17 @@ public sealed class ArtifactImporter(AppDbContext db)
             }
             if (n["left"] is JsonObject left && left["date"].Date() is { } last)
             {
-                var y = Upsert("employee_exits", exits, x.Id, () => new EmployeeExit { EmployeeId = x.Id });
-                y.LastDay = last;
-                y.Kind = left["type"].Text() ?? "K";
-                y.Reason = left["why"].Text();
-                if (left["at"].Stamp() is { } at) y.CreatedAt = at;
-                y.CreatedBy = By(left["by"]);
+                x.LeftOn = last;
+                x.LeftKind = left["type"].Text() ?? "K";
+                x.LeftReason = left["why"].Text();
+                x.Status = last < Today ? UserStatus.Locked : UserStatus.Active;
             }
+            else { x.LeftOn = null; x.LeftKind = null; x.LeftReason = null; x.Status = UserStatus.Active; }
             j = 0;
             foreach (var h in n["hist"].Items())
             {
                 j++;
-                var id = J.Gid("emphist", x.Id, j, h["at"].Str());
+                var id = J.Gid("emphist", x.Code, j, h["at"].Str());
                 var y = Upsert("employee_history", hist, id, () => new EmployeeHistory { Id = id, EmployeeId = x.Id });
                 y.At = h["at"].Stamp() ?? DateTimeOffset.UtcNow;
                 y.ByEmp = By(h["by"]);
@@ -319,29 +328,34 @@ public sealed class ArtifactImporter(AppDbContext db)
 
     private async Task ProjectsAsync(JsonObject s)
     {
-        var map = await db.Projects.ToDictionaryAsync(p => p.Id);
-        var pms = await db.ProjectManagers.ToDictionaryAsync(p => (p.ProjectId, p.EmployeeId));
+        var map = await db.Projects.ToDictionaryAsync(p => p.Code);
+        var pms = await db.Members.Where(m => m.RoleId == AppRoles.ProjectManager).ToDictionaryAsync(p => (p.ProjectId, p.UserId));
         var src = new List<(JsonNode, Project)>();
         foreach (var n in s["projects"].Items())
         {
             var id = n["id"].Text();
             if (id == null) { _r.Skip("projects: thiếu mã"); continue; }
             if (Skip(n, "projects")) continue;
-            var x = Upsert("projects", map, id, () => new Project { Id = id });
+            var x = Upsert("projects", map, id, () => new Project { Code = id, CreatedAt = DateTimeOffset.UtcNow });
             x.Name = n["name"].Text() ?? id;
             x.Client = n["client"].Text();
             x.Budget = n["budget"].Dec();
             x.Status = n["status"].Text() is "active" or "hold" or "done" ? n["status"].Text()! : "active";
             src.Add((n, x));
         }
-        foreach (var p in map.Keys) _projects.Add(p);
         await db.SaveChangesAsync();
+        foreach (var (code, p) in map) _projects[code] = p.Id;
         foreach (var (n, x) in src)
+        {
+            int? first = null;
             foreach (var e in n["pm"].Items().Select(v => v.Text()).Distinct())
             {
-                if (e == null || !_emps.Contains(e)) { _r.Skip("project_managers: nhân viên không tồn tại"); continue; }
-                Upsert("project_managers", pms, (x.Id, e), () => new ProjectManager { ProjectId = x.Id, EmployeeId = e });
+                if (e == null || !_emps.TryGetValue(e, out var uid)) { _r.Skip("members: nhân viên không tồn tại"); continue; }
+                Upsert("members", pms, (x.Id, uid), () => new Member { ProjectId = x.Id, UserId = uid, RoleId = AppRoles.ProjectManager, CreatedAt = DateTimeOffset.UtcNow });
+                first ??= uid;
             }
+            x.ManagerId = first; // projects.manager_id = first PM
+        }
         await db.SaveChangesAsync();
     }
 
@@ -376,8 +390,8 @@ public sealed class ArtifactImporter(AppDbContext db)
         foreach (var (n, x) in src)
             foreach (var e in n["who"].Items().Select(v => v.Text()).Distinct())
             {
-                if (e == null || !_emps.Contains(e)) { _r.Skip("task_assignees: nhân viên không tồn tại"); continue; }
-                Upsert("task_assignees", who, (x.Id, e), () => new TaskAssignee { TaskId = x.Id, EmployeeId = e });
+                if (e == null || !_emps.TryGetValue(e, out var uid)) { _r.Skip("task_assignees: nhân viên không tồn tại"); continue; }
+                Upsert("task_assignees", who, (x.Id, uid), () => new TaskAssignee { TaskId = x.Id, EmployeeId = uid });
             }
         await db.SaveChangesAsync();
     }
@@ -392,8 +406,7 @@ public sealed class ArtifactImporter(AppDbContext db)
             var lid = n["id"].Text();
             if (lid == null) { _r.Skip("leave_requests: thiếu mã"); continue; }
             if (!_withTest && n.IsTest()) { _testLeaves.Add(lid); Skip(n, "leave_requests"); continue; }
-            var emp = n["emp"].Text();
-            if (emp == null || !_emps.Contains(emp)) { _r.Skip("leave_requests: nhân viên không tồn tại"); continue; }
+            if (EmpRef(n["emp"]) is not { } emp) { _r.Skip("leave_requests: nhân viên không tồn tại"); continue; }
             DateTime? from = n["from"].Date(), to = n["to"].Date();
             var type = n["type"].Text();
             if (from == null || to == null || type == null) { _r.Skip("leave_requests: thiếu ngày hoặc loại"); continue; }
@@ -429,9 +442,9 @@ public sealed class ArtifactImporter(AppDbContext db)
         var allocs = await db.TimeAllocations.ToDictionaryAsync(a => a.Id);
         foreach (var (k, r0) in s["recs"].Props())
         {
-            if (!SplitKey(k, out var emp, out var ds) || ds.Length != 10 || J.Date(ds) is not { } day)
+            if (!SplitKey(k, out var code, out var ds) || ds.Length != 10 || J.Date(ds) is not { } day)
             { _r.Skip("attendance: khoá không hợp lệ"); continue; }
-            if (!_emps.Contains(emp)) { _r.Skip("attendance: nhân viên không tồn tại"); continue; }
+            if (!_emps.TryGetValue(code, out var emp)) { _r.Skip("attendance: nhân viên không tồn tại"); continue; }
             if (Skip(r0, "attendance")) continue;
             var r = r0.DeepClone().AsObject();
             // Reference lApply(l,false) for a test leave that is not imported: drop the leave part of the day.
@@ -478,8 +491,7 @@ public sealed class ArtifactImporter(AppDbContext db)
                 i++;
                 var id = J.Gid("alloc", k, i);
                 var y = Upsert("time_allocations", allocs, id, () => new TimeAllocation { Id = id, EmployeeId = emp, WorkDate = day });
-                var p = a["p"].Text() ?? (a["t"].Text() is { } t ? _taskProject.GetValueOrDefault(t) : null);
-                y.ProjectId = ProjectRef(p);
+                y.ProjectId = a["p"].Text() is { } p ? ProjectRef(p) : a["t"].Text() is { } t ? _taskProject.GetValueOrDefault(t) : null;
                 y.Category = a["c"].Text();
                 y.Hours = Math.Max(0, a["h"].Dec() ?? 0);
             }
@@ -499,8 +511,8 @@ public sealed class ArtifactImporter(AppDbContext db)
                 y.RemindedAt = r["otRem"].Stamp();
                 y.Status = o?["s"].Text() is "ok" or "no" ? o["s"].Text()! : "wait";
                 y.PayMode = y.Status == "ok" && o?["m"].Text() == "bank" ? "bank" : "pay";
-                // OtService stores the owner as "owner" in decided_by.
-                y.DecidedBy = o == null ? null : o["by"].Text();
+                // The owner ("owner") is decided_by = null with decided_at set.
+                y.DecidedBy = o == null ? null : By(o["by"]);
                 y.DecidedAs = o?["as"].Text();
                 y.DecidedAt = o?["at"].Stamp();
             }
@@ -530,8 +542,7 @@ public sealed class ArtifactImporter(AppDbContext db)
             if (Skip(n, "notifications")) continue;
             var id = J.Gid("note", n["id"].Str() ?? J.Json(n));
             var x = Upsert("notifications", notes, id, () => new Notification { Id = id });
-            var to = n["to"].Text();
-            x.ToEmp = to is null or "admin" ? null : to;
+            x.ToEmp = EmpRef(n["to"]); // "admin" / unknown → null = to Admin
             x.At = n["at"].Stamp() ?? DateTimeOffset.UtcNow;
             x.ByEmp = By(n["by"]);
             x.Kind = n["kind"].Text() ?? "";
@@ -566,8 +577,8 @@ public sealed class ArtifactImporter(AppDbContext db)
         var subs = await db.MonthSubmissions.ToDictionaryAsync(x => (x.EmployeeId, x.Ym));
         foreach (var (k, n) in s["subs"].Props())
         {
-            if (!SplitKey(k, out var emp, out var ym) || !IsYm(ym)) { _r.Skip("month_submissions: khoá không hợp lệ"); continue; }
-            if (!_emps.Contains(emp)) { _r.Skip("month_submissions: nhân viên không tồn tại"); continue; }
+            if (!SplitKey(k, out var code, out var ym) || !IsYm(ym)) { _r.Skip("month_submissions: khoá không hợp lệ"); continue; }
+            if (!_emps.TryGetValue(code, out var emp)) { _r.Skip("month_submissions: nhân viên không tồn tại"); continue; }
             if (Skip(n, "month_submissions")) continue;
             var x = Upsert("month_submissions", subs, (emp, ym), () => new MonthSubmission { EmployeeId = emp, Ym = ym });
             x.SubmittedAt = n["at"].Stamp() ?? DateTimeOffset.UtcNow;
@@ -583,9 +594,9 @@ public sealed class ArtifactImporter(AppDbContext db)
             var x = Upsert("month_closes", closes, ym, () => new MonthClose { Ym = ym });
             x.ClosedAt = c["at"].Stamp() ?? DateTimeOffset.UtcNow;
             x.ClosedBy = By(c["by"]);
-            foreach (var (emp, row) in c["rows"].Props())
+            foreach (var (code, row) in c["rows"].Props())
             {
-                if (!_emps.Contains(emp)) { _r.Skip("month_close_rows: nhân viên không tồn tại"); continue; }
+                if (!_emps.TryGetValue(code, out var emp)) { _r.Skip("month_close_rows: nhân viên không tồn tại"); continue; }
                 var y = Upsert("month_close_rows", rows, (ym, emp), () => new MonthCloseRow { Ym = ym, EmployeeId = emp });
                 var snap = row.DeepClone().AsObject();
                 snap.Remove("se");
@@ -598,7 +609,7 @@ public sealed class ArtifactImporter(AppDbContext db)
                 i++;
                 var id = J.Gid("closehist", ym, i, h["at"].Str());
                 var y = Upsert("month_close_history", hist, id, () => new MonthCloseHistory { Id = id, Ym = ym });
-                y.EmployeeId = h["emp"].Text();
+                y.EmployeeId = EmpRef(h["emp"]);
                 y.At = h["at"].Stamp() ?? x.ClosedAt;
                 y.ByEmp = By(h["by"]);
                 y.Action = h["act"].Text() ?? "adjust";
@@ -613,7 +624,8 @@ public sealed class ArtifactImporter(AppDbContext db)
         {
             j++;
             var k = n["k"].Text();
-            if (!SplitKey(k, out var emp, out var ym) || !IsYm(ym)) { _r.Skip("month_close_history: subLog không hợp lệ"); continue; }
+            if (!SplitKey(k, out var code, out var ym) || !IsYm(ym)) { _r.Skip("month_close_history: subLog không hợp lệ"); continue; }
+            var emp = _emps.TryGetValue(code, out var eid) ? eid : (int?)null;
             var id = J.Gid("sublog", j, k, n["at"].Str(), n["act"].Str());
             var y = Upsert("month_close_history", hist, id, () => new MonthCloseHistory { Id = id, Ym = ym });
             y.EmployeeId = emp;
@@ -630,8 +642,8 @@ public sealed class ArtifactImporter(AppDbContext db)
         var reopens = await db.MonthReopens.ToDictionaryAsync(x => (x.EmployeeId, x.Ym));
         foreach (var (k, n) in s["reopen"].Props())
         {
-            if (!SplitKey(k, out var emp, out var ym) || !IsYm(ym)) { _r.Skip("month_reopens: khoá không hợp lệ"); continue; }
-            if (!_emps.Contains(emp)) { _r.Skip("month_reopens: nhân viên không tồn tại"); continue; }
+            if (!SplitKey(k, out var code, out var ym) || !IsYm(ym)) { _r.Skip("month_reopens: khoá không hợp lệ"); continue; }
+            if (!_emps.TryGetValue(code, out var emp)) { _r.Skip("month_reopens: nhân viên không tồn tại"); continue; }
             if (n["until"].Date() is not { } until) { _r.Skip("month_reopens: thiếu hạn"); continue; }
             var x = Upsert("month_reopens", reopens, (emp, ym), () => new MonthReopen { EmployeeId = emp, Ym = ym });
             x.UntilDate = until;

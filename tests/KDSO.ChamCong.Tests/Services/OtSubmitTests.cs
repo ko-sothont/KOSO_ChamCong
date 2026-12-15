@@ -6,6 +6,7 @@ using KDSO.ChamCong.Data.Seed;
 using KDSO.ChamCong.Data.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using static KDSO.ChamCong.Tests.TestIds;
 
 namespace KDSO.ChamCong.Tests.Services;
 
@@ -39,12 +40,13 @@ public sealed class OtSubmitTests : IAsyncLifetime
         await db.Database.MigrateAsync();
         await DefaultSeed.EnsureAsync(db, null);
         db.Employees.AddRange(
-            new Employee { Id = "NV001", Name = "Quản trị", Email = "nv001@t.local", IsAdmin = true, Sort = 1, JoinDate = new DateTime(2025, 1, 1) },
-            new Employee { Id = "NV002", Name = "Quản lý", Email = "nv002@t.local", Sort = 2, JoinDate = new DateTime(2025, 1, 1) },
-            new Employee { Id = "NV003", Name = "Nhân viên A", Email = "nv003@t.local", ManagerId = "NV002", Sort = 3, JoinDate = new DateTime(2025, 1, 1) });
+            new Employee { Id = E("NV001"), Code = "NV001", Name = "Quản trị", Email = "nv001@t.local", IsAdmin = true, Sort = 1, JoinDate = new DateTime(2025, 1, 1) },
+            new Employee { Id = E("NV002"), Code = "NV002", Name = "Quản lý", Email = "nv002@t.local", Sort = 2, JoinDate = new DateTime(2025, 1, 1) },
+            new Employee { Id = E("NV003"), Code = "NV003", Name = "Nhân viên A", Email = "nv003@t.local", ManagerId = E("NV002"), Sort = 3, JoinDate = new DateTime(2025, 1, 1) });
+        await db.SaveWithIdsAsync("users");
         db.Attendance.AddRange(
-            new Attendance { EmployeeId = "NV003", WorkDate = Yesterday, CheckIn = T("08:00"), CheckOut = T("20:30") },
-            new Attendance { EmployeeId = "NV003", WorkDate = Today, CheckIn = T("08:00") });
+            new Attendance { EmployeeId = E("NV003"), WorkDate = Yesterday, CheckIn = T("08:00"), CheckOut = T("20:30") },
+            new Attendance { EmployeeId = E("NV003"), WorkDate = Today, CheckIn = T("08:00") });
         await db.SaveChangesAsync();
     }
 
@@ -91,7 +93,7 @@ public sealed class OtSubmitTests : IAsyncLifetime
         Assert.Equal("1,5 giờ", LeaveService.Amount(l));
 
         await Svc("NV002").ApproveAsync(id);
-        var a = Db().Attendance.Single(x => x.EmployeeId == "NV003" && x.WorkDate == day);
+        var a = Db().Attendance.Single(x => x.EmployeeId == E("NV003") && x.WorkDate == day);
         Assert.Equal(new TimeSpan(16, 0, 0), a.LeaveFrom);
         a.CheckIn = new TimeSpan(8, 0, 0); a.CheckOut = new TimeSpan(16, 0, 0);
         var ctx = await new AttendanceService(Db(), new AccessService(Db(), new User("nv003@t.local"), new VnClock(_time)), new ChangeNotifier()).RuleContextAsync();
@@ -110,31 +112,31 @@ public sealed class OtSubmitTests : IAsyncLifetime
             return new AttendanceService(Db(), access, new ChangeNotifier());
         }
         // NV002 manages NV003 but may no longer edit or punch for them.
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Att("NV002").EditAsync("NV003", Yesterday, T("08:00"), T("17:30"), "sửa"));
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Att("NV002").ProxyAsync("NV003", Yesterday, T("08:00"), T("17:30"), "hộ"));
-        await Att("NV003").EditAsync("NV003", Yesterday, T("08:00"), T("20:30"), "tự sửa");
-        await Att("NV001").EditAsync("NV003", Yesterday, T("08:00"), T("20:30"), "Admin sửa");
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Att("NV002").EditAsync(E("NV003"), Yesterday, T("08:00"), T("17:30"), "sửa"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Att("NV002").ProxyAsync(E("NV003"), Yesterday, T("08:00"), T("17:30"), "hộ"));
+        await Att("NV003").EditAsync(E("NV003"), Yesterday, T("08:00"), T("20:30"), "tự sửa");
+        await Att("NV001").EditAsync(E("NV003"), Yesterday, T("08:00"), T("20:30"), "Admin sửa");
     }
 
     [Fact]
     public async Task Only_the_employee_files_their_own_OT()
     {
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            As("NV001").SubmitAsync("NV003", Yesterday, T("17:30"), T("20:30"), null, null, "Kịp tiến độ dự án"));
+            As("NV001").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("20:30"), null, null, "Kịp tiến độ dự án"));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() =>
-            As("NV002").SubmitAsync("NV003", Yesterday, T("17:30"), T("20:30"), null, null, "Kịp tiến độ dự án"));
+            As("NV002").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("20:30"), null, null, "Kịp tiến độ dự án"));
     }
 
     [Fact]
     public async Task Before_check_out_OT_must_be_outside_office_hours_and_window_cannot_pass_check_out()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            As("NV003").SubmitAsync("NV003", Today, T("17:00"), T("19:30"), null, null, "Kịp tiến độ dự án"));
+            As("NV003").SubmitAsync(E("NV003"), Today, T("17:00"), T("19:30"), null, null, "Kịp tiến độ dự án"));
         Assert.Contains("ngoài giờ hành chính", ex.Message);
-        await As("NV003").SubmitAsync("NV003", Today, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
+        await As("NV003").SubmitAsync(E("NV003"), Today, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
 
         ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            As("NV003").SubmitAsync("NV003", Yesterday, T("17:30"), T("21:00"), null, null, "Kịp tiến độ dự án"));
+            As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("21:00"), null, null, "Kịp tiến độ dự án"));
         Assert.Contains("20:30", ex.Message);
     }
 
@@ -142,30 +144,30 @@ public sealed class OtSubmitTests : IAsyncLifetime
     public async Task Day_without_punches_cannot_get_OT_and_no_approver_falls_to_admin()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            As("NV003").SubmitAsync("NV003", new DateTime(2026, 12, 9), T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án"));
+            As("NV003").SubmitAsync(E("NV003"), new DateTime(2026, 12, 9), T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án"));
         Assert.Contains("chưa có giờ chấm", ex.Message);
 
         // NV002 has no manager and no project PM: the request goes to Admin, who can approve it.
         await using (var db = Db())
         {
-            db.Attendance.Add(new Attendance { EmployeeId = "NV002", WorkDate = Yesterday, CheckIn = T("08:00"), CheckOut = T("19:30") });
+            db.Attendance.Add(new Attendance { EmployeeId = E("NV002"), WorkDate = Yesterday, CheckIn = T("08:00"), CheckOut = T("19:30") });
             await db.SaveChangesAsync();
         }
-        await As("NV002").SubmitAsync("NV002", Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
-        await As("NV001").DecideAsync("NV002", Yesterday, true, null);
+        await As("NV002").SubmitAsync(E("NV002"), Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
+        await As("NV001").DecideAsync(E("NV002"), Yesterday, true, null);
         await using var check = Db();
-        Assert.Equal("ok", (await check.OtRequests.SingleAsync(x => x.EmployeeId == "NV002")).Status);
+        Assert.Equal("ok", (await check.OtRequests.SingleAsync(x => x.EmployeeId == E("NV002"))).Status);
     }
 
     [Fact]
     public async Task Approved_OT_can_be_filed_again_with_more_hours_and_waits_again()
     {
-        await As("NV003").SubmitAsync("NV003", Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
-        await As("NV002").DecideAsync("NV003", Yesterday, true, null);
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
+        await As("NV002").DecideAsync(E("NV003"), Yesterday, true, null);
 
-        await As("NV003").SubmitAsync("NV003", Yesterday, T("17:30"), T("20:30"), null, null, "Kịp tiến độ dự án");
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("20:30"), null, null, "Kịp tiến độ dự án");
         await using var db = Db();
-        var o = await db.OtRequests.SingleAsync(x => x.EmployeeId == "NV003" && x.WorkDate == Yesterday);
+        var o = await db.OtRequests.SingleAsync(x => x.EmployeeId == E("NV003") && x.WorkDate == Yesterday);
         Assert.Equal("wait", o.Status);
         Assert.Equal(T("20:30"), o.ToTime);
         Assert.Null(o.DecidedBy);

@@ -6,6 +6,7 @@ using KDSO.ChamCong.Data.Seed;
 using KDSO.ChamCong.Data.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using static KDSO.ChamCong.Tests.TestIds;
 
 namespace KDSO.ChamCong.Tests.Services;
 
@@ -23,10 +24,10 @@ public sealed class CloseDbFixture : IAsyncLifetime
         await db.Database.MigrateAsync();
         await DefaultSeed.EnsureAsync(db, null);
         db.Employees.AddRange(
-            new Employee { Id = "NV001", Name = "Quản trị", Email = "nv001@t.local", IsAdmin = true, Sort = 1, JoinDate = new DateTime(2025, 1, 1) },
-            new Employee { Id = "NV002", Name = "Quản lý", Email = "nv002@t.local", Sort = 2, JoinDate = new DateTime(2025, 1, 1) },
-            new Employee { Id = "NV003", Name = "Nhân viên A", Email = "nv003@t.local", ManagerId = "NV002", Sort = 3, JoinDate = new DateTime(2025, 1, 1) });
-        await db.SaveChangesAsync();
+            new Employee { Id = E("NV001"), Code = "NV001", Name = "Quản trị", Email = "nv001@t.local", IsAdmin = true, Sort = 1, JoinDate = new DateTime(2025, 1, 1) },
+            new Employee { Id = E("NV002"), Code = "NV002", Name = "Quản lý", Email = "nv002@t.local", Sort = 2, JoinDate = new DateTime(2025, 1, 1) },
+            new Employee { Id = E("NV003"), Code = "NV003", Name = "Nhân viên A", Email = "nv003@t.local", ManagerId = E("NV002"), Sort = 3, JoinDate = new DateTime(2025, 1, 1) });
+        await db.SaveWithIdsAsync("users");
     }
 
     public async Task DisposeAsync()
@@ -38,7 +39,7 @@ public sealed class CloseDbFixture : IAsyncLifetime
 
 public sealed class MonthCloseTests(CloseDbFixture fx) : IClassFixture<CloseDbFixture>
 {
-    private const string A = "NV003";
+    private const int A = 3; // NV003
     private static readonly TimeSpan Ict = TimeSpan.FromHours(7);
     private readonly FakeTimeProvider _time = new();
     private readonly ChangeNotifier _notifier = new();
@@ -200,7 +201,7 @@ public sealed class MonthCloseTests(CloseDbFixture fx) : IClassFixture<CloseDbFi
 
 internal static class AccessTestExtensions
 {
-    public static async Task<bool> LoadAndLockedAsync(this AccessService a, string emp, DateTime day)
+    public static async Task<bool> LoadAndLockedAsync(this AccessService a, int emp, DateTime day)
     {
         await a.LoadAsync();
         return await a.MonthLockedAsync(emp, day);

@@ -94,7 +94,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
         b.Entity<AppUser>(e =>
         {
-            e.HasIndex(x => x.UserId).IsUnique().HasFilter("[UserId] IS NOT NULL");
+            e.HasIndex(x => x.UserId).IsUnique().HasFilter("[user_id] IS NOT NULL");
             e.HasOne<Employee>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.SetNull);
             e.Property(x => x.UserId).HasColumnName("user_id");
         });

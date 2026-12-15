@@ -5,6 +5,7 @@ using KDSO.ChamCong.Data.Seed;
 using KDSO.ChamCong.Data.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Time.Testing;
+using static KDSO.ChamCong.Tests.TestIds;
 
 namespace KDSO.ChamCong.Tests.Services;
 
@@ -37,14 +38,15 @@ public sealed class ProjectServiceTests : IAsyncLifetime
         await db.Database.MigrateAsync();
         await DefaultSeed.EnsureAsync(db, null);
         var i = 0;
-        foreach (var (id, mgr, admin, pm) in new[] { ("NV001", (string?)null, true, false), ("NV002", null, false, true), ("NV003", "NV002", false, false), ("NV004", "NV002", false, false) })
-            db.Employees.Add(new Employee { Id = id, Name = "Người " + id, Email = id.ToLowerInvariant() + "@demo.local", ManagerId = mgr, IsAdmin = admin, IsPm = pm, Sort = ++i });
-        await db.SaveChangesAsync();
-        db.Projects.Add(new Project { Id = "DA001", Name = "Một", Managers = [new ProjectManager { ProjectId = "DA001", EmployeeId = "NV002" }] });
-        db.Projects.Add(new Project { Id = "DA002", Name = "Hai" });
-        db.Tasks.Add(new TaskItem { Id = "T1", Title = "Việc NV003", ProjectId = "DA002", Assignees = [new TaskAssignee { TaskId = "T1", EmployeeId = "NV003" }] });
-        db.Tasks.Add(new TaskItem { Id = "T2", Title = "Việc NV004", ProjectId = "DA001", Assignees = [new TaskAssignee { TaskId = "T2", EmployeeId = "NV004" }] });
-        db.Attendance.Add(new Attendance { EmployeeId = "NV003", WorkDate = Day, CheckIn = new TimeSpan(8, 0, 0), CheckOut = new TimeSpan(17, 30, 0) });
+        foreach (var (id, mgr, admin, pm) in new[] { ("NV001", (int?)null, true, false), ("NV002", null, false, true), ("NV003", 2, false, false), ("NV004", 2, false, false) })
+            db.Employees.Add(new Employee { Id = E(id), Code = id, Name = "Người " + id, Email = id.ToLowerInvariant() + "@demo.local", ManagerId = mgr, IsAdmin = admin, IsPm = pm, Sort = ++i });
+        await db.SaveWithIdsAsync("users");
+        db.Projects.Add(new Project { Id = E("DA001"), Code = "DA001", Name = "Một", ManagerId = E("NV002"), Members = [new Member { ProjectId = E("DA001"), UserId = E("NV002"), RoleId = AppRoles.ProjectManager }] });
+        db.Projects.Add(new Project { Id = E("DA002"), Code = "DA002", Name = "Hai" });
+        await db.SaveWithIdsAsync("projects");
+        db.Tasks.Add(new TaskItem { Id = "T1", Title = "Việc NV003", ProjectId = E("DA002"), Assignees = [new TaskAssignee { TaskId = "T1", EmployeeId = E("NV003") }] });
+        db.Tasks.Add(new TaskItem { Id = "T2", Title = "Việc NV004", ProjectId = E("DA001"), Assignees = [new TaskAssignee { TaskId = "T2", EmployeeId = E("NV004") }] });
+        db.Attendance.Add(new Attendance { EmployeeId = E("NV003"), WorkDate = Day, CheckIn = new TimeSpan(8, 0, 0), CheckOut = new TimeSpan(17, 30, 0) });
         await db.SaveChangesAsync();
     }
 
@@ -59,7 +61,7 @@ public sealed class ProjectServiceTests : IAsyncLifetime
     {
         var (proj, tasks, _) = As("NV003");
         var page = await proj.ListAsync("2026-12");
-        Assert.Equal(["DA002"], page.Rows.Select(r => r.Id));
+        Assert.Equal([E("DA002")], page.Rows.Select(r => r.Id));
         var board = await tasks.BoardAsync();
         Assert.Equal(["T1"], board.Tasks.Select(t => t.Id));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => tasks.SetStageAsync("T2", 1));
@@ -70,7 +72,7 @@ public sealed class ProjectServiceTests : IAsyncLifetime
     public async Task Pm_sees_managed_project_and_subordinates_tasks()
     {
         var (proj, tasks, _) = As("NV002");
-        Assert.Equal(["DA001"], (await proj.ListAsync("2026-12")).Rows.Select(r => r.Id));
+        Assert.Equal([E("DA001")], (await proj.ListAsync("2026-12")).Rows.Select(r => r.Id));
         Assert.Equal(["T1", "T2"], (await tasks.BoardAsync()).Tasks.Select(t => t.Id).Order());
         Assert.Equal("Việc NV003 → Đang làm", await tasks.SetStageAsync("T1", 1));
     }
@@ -79,7 +81,7 @@ public sealed class ProjectServiceTests : IAsyncLifetime
     public async Task Admin_sees_everything()
     {
         var (proj, tasks, _) = As("NV001");
-        Assert.Equal(["DA001", "DA002"], (await proj.ListAsync("2026-12")).Rows.Where(r => r.Real).Select(r => r.Id));
+        Assert.Equal([E("DA001"), E("DA002")], (await proj.ListAsync("2026-12")).Rows.Where(r => r.Real).Select(r => r.Id));
         Assert.Equal(2, (await tasks.BoardAsync()).Tasks.Count);
     }
 
@@ -87,29 +89,29 @@ public sealed class ProjectServiceTests : IAsyncLifetime
     public async Task Allocation_total_must_equal_worked_hours()
     {
         var (proj, _, _) = As("NV003");
-        var bad = await Assert.ThrowsAsync<InvalidOperationException>(() => proj.SaveAllocationsAsync("NV003", Day,
-            [new AllocInput { ProjectId = "DA002", Hours = 5 }, new AllocInput { ProjectId = "", Hours = 2 }]));
+        var bad = await Assert.ThrowsAsync<InvalidOperationException>(() => proj.SaveAllocationsAsync(E("NV003"), Day,
+            [new AllocInput { ProjectId = E("DA002"), Hours = 5 }, new AllocInput { ProjectId = null, Hours = 2 }]));
         Assert.StartsWith("Tổng phân bổ phải bằng giờ làm", bad.Message);
 
-        await proj.SaveAllocationsAsync("NV003", Day,
-            [new AllocInput { ProjectId = "DA002", Category = "Dựng mô hình", Hours = 5 }, new AllocInput { ProjectId = "", Hours = 3 }, new AllocInput { Hours = 0 }]);
-        var rows = await proj.GetAllocationsAsync("NV003", Day);
+        await proj.SaveAllocationsAsync(E("NV003"), Day,
+            [new AllocInput { ProjectId = E("DA002"), Category = "Dựng mô hình", Hours = 5 }, new AllocInput { ProjectId = null, Hours = 3 }, new AllocInput { Hours = 0 }]);
+        var rows = await proj.GetAllocationsAsync(E("NV003"), Day);
         Assert.Equal(2, rows.Count);
         Assert.Equal(8, rows.Sum(r => r.Hours));
 
         // Another staff member cannot allocate someone else's hours
         var (other, _, _) = As("NV004");
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => other.SaveAllocationsAsync("NV003", Day, []));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => other.SaveAllocationsAsync(E("NV003"), Day, []));
     }
 
     [Fact]
     public async Task Allocation_makes_project_visible_to_the_employee()
     {
         var (proj, _, _) = As("NV003");
-        await proj.SaveAllocationsAsync("NV003", Day, [new AllocInput { ProjectId = "DA001", Hours = 8 }]);
+        await proj.SaveAllocationsAsync(E("NV003"), Day, [new AllocInput { ProjectId = E("DA001"), Hours = 8 }]);
         var (proj2, _, access) = As("NV003");
         await access.LoadAsync();
-        Assert.True(await access.SeeProjectAsync("DA001"));
-        Assert.Contains("DA001", (await proj2.ListAsync("2026-12")).Rows.Select(r => r.Id));
+        Assert.True(await access.SeeProjectAsync(E("DA001")));
+        Assert.Contains(E("DA001"), (await proj2.ListAsync("2026-12")).Rows.Select(r => r.Id));
     }
 }

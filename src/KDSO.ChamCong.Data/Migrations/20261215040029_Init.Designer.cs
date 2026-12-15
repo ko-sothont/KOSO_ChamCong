@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace KDSO.ChamCong.Data.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261215035335_Init")]
+    [Migration("20261215040029_Init")]
     partial class Init
     {
         /// <inheritdoc />
@@ -1712,7 +1712,7 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.HasIndex("UserId")
                         .IsUnique()
-                        .HasFilter("[UserId] IS NOT NULL");
+                        .HasFilter("[user_id] IS NOT NULL");
 
                     b.ToTable("AspNetUsers", (string)null);
                 });
