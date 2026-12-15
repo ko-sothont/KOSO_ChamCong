@@ -244,6 +244,7 @@ public sealed class ArtifactImporter(AppDbContext db)
                 _r.Warnings.Add($"Email {email} của {id} đã thuộc về {other}: bỏ email của {id}.");
                 email = null;
             }
+            email ??= x.Email?.ToLowerInvariant(); // no email in the export: keep the one set in the web
             if (x.Email != null && x.Email.ToLowerInvariant() != email) emails.Remove(x.Email.ToLowerInvariant());
             if (email != null) emails[email] = id;
             x.Email = email;

@@ -56,6 +56,24 @@ public class ImportTests
     }
 
     [Fact]
+    public async Task Reimport_without_email_keeps_the_email_set_in_the_web()
+    {
+        await using var t = new ImportDb();
+        await t.ImportAsync(ImportDb.SampleState(), withTestData: false); // the sample has no emails
+        await using (var db = t.NewContext())
+        {
+            (await db.Employees.SingleAsync(e => e.Code == "NV002")).Email = "hoa@ko-so.test";
+            await db.SaveChangesAsync();
+        }
+        await t.ImportAsync(ImportDb.SampleState(), withTestData: false);
+        await using (var db = t.NewContext())
+        {
+            var e = await db.Employees.SingleAsync(x => x.Code == "NV002");
+            Assert.Equal(("hoa@ko-so.test", "hoa@ko-so.test"), (e.Email, e.MailNormalized));
+        }
+    }
+
+    [Fact]
     public async Task Import_maps_pms_to_members_and_codes()
     {
         var s = ImportDb.SampleState();
