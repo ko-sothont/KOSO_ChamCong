@@ -303,7 +303,7 @@ public sealed class ArtifactImporter(AppDbContext db)
                 x.LeftReason = left["why"].Text();
                 x.Status = last < Today ? UserStatus.Locked : UserStatus.Active;
             }
-            else { x.LeftOn = null; x.LeftKind = null; x.LeftReason = null; x.Status = UserStatus.Active; }
+            // No departure in the export: keep a departure recorded in the web (nothing is undone by an import).
             j = 0;
             foreach (var h in n["hist"].Items())
             {

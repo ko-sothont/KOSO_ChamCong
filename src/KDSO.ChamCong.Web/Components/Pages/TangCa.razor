@@ -29,7 +29,7 @@
                     var o = r.Req;
                     <div class="lr @(r.Status == "exp" ? "no" : r.Status)">
                         <div class="hd"><b>@(Access.Emp(o.EmployeeId)?.Name ?? "")</b><span class="st @(r.Status == "exp" ? "no" : r.Status)">@OtService.StatusNames[r.Status]</span></div>
-                        <div><b>@Fmt.LongDate(o.WorkDate)</b> · OT @Fmt.Hm(o.FromTime)–@Fmt.Hm(o.ToTime) · @(o.ProjectId is { } op ? _projects.FirstOrDefault(p => p.Id == op)?.Code ?? "" : "Nội bộ")</div>
+                        <div><b>@Fmt.LongDate(o.WorkDate)</b> · OT @Fmt.Hm(o.FromTime)–@Fmt.Hm(o.ToTime) · @(o.ProjectId is { } op ? _codes.GetValueOrDefault(op, "") : "Nội bộ")</div>
                         <div class="sub" style="margin:0;font-size:14px">
                             Giờ chấm: @(r.Rec.CheckIn != null ? Fmt.Hm(r.Rec.CheckIn) + "–" + (r.Rec.CheckOut != null ? Fmt.Hm(r.Rec.CheckOut) : "chưa ra") : "chưa chấm")
                             · OT tính được: <b>@Fmt.Num((r.Calc?.Ot ?? 0) / 60m) giờ</b>
@@ -208,6 +208,7 @@
     private IReadOnlyList<OtMsg> _feed = [];
     private MonthGrid? _grid;
     private IReadOnlyList<Project> _projects = [];
+    private IReadOnlyDictionary<int, string> _codes = new Dictionary<int, string>();
     private IReadOnlyList<Choice> _approvers = [];
     private int _otMin = 30, _reqDay = 3, _closeDay = 5;
     private OtForm _o = new();
@@ -232,6 +233,7 @@
         if (_month == default) { var t = Access.Clock.Today; _month = new DateTime(t.Year, t.Month, 1); }
         var ctx = await Att.RuleContextAsync();
         _projects = await Ot.ProjectsAsync();
+        _codes = await Ot.ProjectCodesAsync();
         _otMin = ctx.Settings.OtMin; _reqDay = ctx.Settings.OtReqDay; _closeDay = ctx.Settings.OtCloseDay;
         var ym = Fmt.Ym(_month);
         _rows = await Ot.ListAsync(ym);

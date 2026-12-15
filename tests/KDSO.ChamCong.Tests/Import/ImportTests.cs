@@ -74,6 +74,25 @@ public class ImportTests
     }
 
     [Fact]
+    public async Task Reimport_keeps_a_departure_recorded_in_the_web()
+    {
+        await using var t = new ImportDb();
+        await t.ImportAsync(ImportDb.SampleState(), withTestData: false);
+        await using (var db = t.NewContext())
+        {
+            var e = await db.Employees.SingleAsync(x => x.Code == "NV004");
+            (e.LeftOn, e.LeftKind, e.Status) = (new DateTime(2026, 11, 30), "TN", UserStatus.Locked);
+            await db.SaveChangesAsync();
+        }
+        await t.ImportAsync(ImportDb.SampleState(), withTestData: false);
+        await using (var db = t.NewContext())
+        {
+            var e = await db.Employees.SingleAsync(x => x.Code == "NV004");
+            Assert.Equal((new DateTime(2026, 11, 30), "TN", UserStatus.Locked), (e.LeftOn, e.LeftKind, e.Status));
+        }
+    }
+
+    [Fact]
     public async Task Import_maps_pms_to_members_and_codes()
     {
         var s = ImportDb.SampleState();

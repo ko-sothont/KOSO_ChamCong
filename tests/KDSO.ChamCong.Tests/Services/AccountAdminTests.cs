@@ -134,6 +134,38 @@ public sealed class AccountAdminTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Code_can_be_issued_again_after_the_email_changes()
+    {
+        await As("NV001").IssueActivationCodeAsync(E("NV003"));
+        await using (var db = Db())
+        {
+            (await db.Employees.FindAsync(E("NV003")))!.Email = "moi@demo.local";
+            await db.SaveChangesAsync();
+        }
+        await As("NV001").IssueActivationCodeAsync(E("NV003"));
+        await using (var db = Db())
+        {
+            var linked = await db.Users.Where(u => u.UserId == E("NV003")).Select(u => u.Email).ToListAsync();
+            Assert.Equal(["moi@demo.local"], linked);
+        }
+    }
+
+    [Fact]
+    public async Task Locked_status_shows_as_left_everywhere()
+    {
+        await using (var db = Db())
+        {
+            (await db.Employees.FindAsync(E("NV003")))!.Status = UserStatus.Locked; // e.g. set by the old module
+            await db.SaveChangesAsync();
+        }
+        var admin = new AccessService(Db(), new User("nv001@demo.local"), new VnClock(_time));
+        await admin.LoadAsync();
+        Assert.True(admin.IsLeft(E("NV003")));
+        Assert.False(admin.IsLeft(E("NV003"), new VnClock(_time).Today.AddDays(-30))); // history days still count
+        Assert.Equal(AccountState.Left, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == E("NV003")).State);
+    }
+
+    [Fact]
     public async Task Last_login_is_recorded()
     {
         await As("NV001").RecordLoginAsync("NV002@demo.local");

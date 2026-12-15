@@ -49,6 +49,10 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
     public async Task<IReadOnlyList<Project>> ProjectsAsync() =>
         await db.Projects.AsNoTracking().Where(p => p.Status != "done").OrderBy(p => p.Id).ToListAsync();
 
+    /// <summary>Code of every project, finished ones included, to label existing requests.</summary>
+    public async Task<IReadOnlyDictionary<int, string>> ProjectCodesAsync() =>
+        await db.Projects.AsNoTracking().ToDictionaryAsync(p => p.Id, p => p.Code);
+
     public async Task SubmitAsync(int empId, DateTime day, TimeSpan from, TimeSpan to, int? projectId, int? approverId, string? reason)
     {
         await access.LoadAsync();

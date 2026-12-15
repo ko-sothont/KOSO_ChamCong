@@ -86,6 +86,18 @@ public sealed class ProjectServiceTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Admin_deletes_project_and_keeps_tasks_and_hours()
+    {
+        var (proj, _, _) = As("NV001");
+        Assert.Equal("Đã xoá dự án DA002", await proj.DeleteAsync(E("DA002")));
+        await using var db = Db();
+        Assert.False(await db.Projects.AnyAsync(p => p.Code == "DA002"));
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("select count(*) as [Value] from project_profiles where project_id = {0}", E("DA002")).SingleAsync());
+        Assert.Null((await db.Tasks.FindAsync("T1"))!.ProjectId);
+        Assert.True(await db.Attendance.AnyAsync(a => a.EmployeeId == E("NV003")));
+    }
+
+    [Fact]
     public async Task Project_without_pm_has_no_manager()
     {
         var (proj, _, _) = As("NV001");

@@ -239,7 +239,9 @@ public sealed class ProjectService(AppDbContext db, AccessService access, Attend
         var code = await db.Projects.Where(p => p.Id == id).Select(p => p.Code).FirstOrDefaultAsync()
                    ?? throw new InvalidOperationException("Không tìm thấy dự án");
         await db.Projects.Where(p => p.ParentId == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.ParentId, (int?)null));
-        await db.Projects.Where(p => p.Id == id).ExecuteDeleteAsync();
+        // Entity splitting: ExecuteDelete is not supported; members, project_profiles cascade, tasks/allocations set null.
+        db.Projects.Remove(await db.Projects.SingleAsync(p => p.Id == id));
+        await db.SaveChangesAsync();
         await tx.CommitAsync();
         Publish();
         notifier.Publish(new ChangeEvent("tasks", null, null));

@@ -88,10 +88,15 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     public bool IsAdmin() => IsOwner() || Emp(MeEmp())?.IsAdmin == true;
     public bool IsMember() => IsOwner() || MeEmp() != null;
 
+    /// <summary>
+    /// Left on <paramref name="day"/> (default today). users.status = 3 (locked, possibly by the old module) counts as left
+    /// from today on, so screens agree with the sign-in check; past days keep their history.
+    /// </summary>
     public bool IsLeft(int id, DateTime? day = null)
     {
         var e = Emp(id);
-        return e == null || e.IsLeftOn(day ?? clock.Today);
+        var d = (day ?? clock.Today).Date;
+        return e == null || e.IsLeftOn(d) || (e.Status == UserStatus.Locked && d >= clock.Today);
     }
 
     public EmployeePause? PauseOn(int id, DateTime day) =>

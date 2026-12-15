@@ -59,7 +59,13 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         u.ActivationCodeHash = Hash(u.Id, code);
         u.ActivationExpires = time.GetUtcNow().Add(CodeLife);
         var e = await db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Email == email);
-        if (e != null) u.UserId = e.Id;
+        if (e != null && u.UserId != e.Id)
+        {
+            // The employee changed email: the account of the old email no longer belongs to them (AspNetUsers.user_id is unique).
+            foreach (var old in await db.Users.Where(x => x.UserId == e.Id && x.Id != u.Id).ToListAsync()) old.UserId = null;
+            await db.SaveChangesAsync();
+            u.UserId = e.Id;
+        }
         await users.UpdateAsync(u);
         return code;
     }

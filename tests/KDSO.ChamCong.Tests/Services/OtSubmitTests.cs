@@ -141,6 +141,19 @@ public sealed class OtSubmitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Project_codes_include_finished_projects_for_old_requests()
+    {
+        await using (var db = Db())
+        {
+            db.Projects.Add(new Project { Code = "DA009", Name = "Đã xong", Status = "done" });
+            await db.SaveChangesAsync();
+        }
+        var ot = As("NV001");
+        Assert.DoesNotContain(await ot.ProjectsAsync(), p => p.Code == "DA009"); // not offered for new requests
+        Assert.Contains("DA009", (await ot.ProjectCodesAsync()).Values);       // still labels existing ones
+    }
+
+    [Fact]
     public async Task Day_without_punches_cannot_get_OT_and_no_approver_falls_to_admin()
     {
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
