@@ -38,6 +38,45 @@ public class ImportTests
     }
 
     [Fact]
+    public async Task Import_twice_creates_no_duplicate_users_or_projects()
+    {
+        await using var t = new ImportDb();
+        await t.ImportAsync(ImportDb.SampleState(), withTestData: true);
+        int users, projects, profiles;
+        await using (var db = t.NewContext())
+            (users, projects, profiles) = (await db.Employees.CountAsync(), await db.Projects.CountAsync(), await db.Database.SqlQueryRaw<int>("select count(*) as [Value] from employee_profiles").SingleAsync());
+        await t.ImportAsync(ImportDb.SampleState(), withTestData: true);
+        await using (var db = t.NewContext())
+        {
+            Assert.Equal(users, await db.Employees.CountAsync());
+            Assert.Equal(projects, await db.Projects.CountAsync());
+            Assert.Equal(profiles, await db.Database.SqlQueryRaw<int>("select count(*) as [Value] from employee_profiles").SingleAsync());
+            Assert.Equal(users, await db.Employees.Select(e => e.MailNormalized).Where(m => m != null).Distinct().CountAsync() + await db.Employees.CountAsync(e => e.MailNormalized == null));
+        }
+    }
+
+    [Fact]
+    public async Task Import_maps_pms_to_members_and_codes()
+    {
+        var s = ImportDb.SampleState();
+        s["projects"]!.AsArray().Add(new JsonObject { ["id"] = "DA002", ["name"] = "Hai", ["status"] = "active", ["pm"] = new JsonArray("NV007", "NV002") });
+        await using var t = new ImportDb();
+        await t.ImportAsync(s, withTestData: false);
+        await using var db = t.NewContext();
+        var U = await db.CodesAsync();
+
+        var da2 = await db.Projects.Include(p => p.Members).SingleAsync(p => p.Code == "DA002");
+        Assert.Equal([U("NV002"), U("NV007")], da2.Members.Where(m => m.RoleId == AppRoles.ProjectManager).Select(m => m.UserId).Order());
+        Assert.Equal(U("NV007"), da2.ManagerId); // first PM in the export
+        var mp1 = await db.Projects.Include(p => p.Members).SingleAsync(p => p.Code == "MP001");
+        Assert.Empty(mp1.Members);
+        Assert.Null(mp1.ManagerId);
+        var nv1 = await db.Employees.SingleAsync(e => e.Code == "NV001");
+        Assert.Equal(("Huỳnh Trọng", "Nghĩa"), (nv1.Lastname, nv1.Firstname)); // users.lastname / firstname
+        Assert.Equal(UserStatus.Active, nv1.Status);
+    }
+
+    [Fact]
     public async Task D1_reimport_updates_changed_values_in_place()
     {
         await using var t = new ImportDb();
