@@ -2,6 +2,16 @@
 window.kd = {
   show: (id) => { const d = document.getElementById(id); if (d && !d.open) d.showModal(); },
   close: (id) => { const d = document.getElementById(id); if (d && d.open) d.close(); },
+  // Scrolls to an element that may appear only after the next page renders (tries for ~4s).
+  scrollTo: (id) => {
+    if (!id) return;
+    let n = 0;
+    const t = setInterval(() => {
+      const el = document.getElementById(id);
+      if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); clearInterval(t); }
+      else if (++n > 40) clearInterval(t);
+    }, 100);
+  },
   download: (name, text) => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }));

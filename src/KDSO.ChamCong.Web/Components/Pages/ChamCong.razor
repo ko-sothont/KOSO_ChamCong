@@ -31,7 +31,23 @@
     </div>
 </SectionContent>
 
-<section class="band rack"><div class="wrap"><div class="rgrid @(_me == null ? "nocard" : "")">
+<section class="band rack"><div class="wrap">
+    @if (_lateWait.Count > 0)
+    {
+        <h3 class="s" id="duyet-di-tre" style="margin-top:0;scroll-margin-top:90px">Đơn đi trễ chờ duyệt <small style="color:var(--mute);font-weight:500">@_lateWait.Count đơn</small></h3>
+        <div class="scroll" style="margin-bottom:22px"><table class="pay tg">
+            <thead><tr><th>Nhân viên</th><th>Ngày</th><th>Vào ca</th><th>Lý do</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var x in _lateWait)
+                {
+                    <tr><td>@x.Name</td><td class="t">@Fmt.Dm(x.Day)</td><td class="t">@Fmt.Hm(x.In) <small style="color:var(--red)">muộn @x.LateMin phút</small></td>
+                        <td>@x.Reason</td>
+                        <td style="white-space:nowrap"><button type="button" style="min-height:32px;padding:0 12px" @onclick="() => DecideLate(x, true)">Duyệt</button> <button type="button" class="ghost" style="min-height:32px;padding:0 12px" @onclick="() => DecideLate(x, false)">Từ chối</button></td></tr>
+                }
+            </tbody>
+        </table></div>
+    }
+    <div class="rgrid @(_me == null ? "nocard" : "")">
     <div class="cards" id="cards">
         @if (_me != null)
         {
@@ -81,21 +97,6 @@
     </div>
     <ProjectDashboard />
     </div>
-    @if (_lateWait.Count > 0)
-    {
-        <h3 class="s" style="margin-top:28px">Đơn đi trễ chờ duyệt</h3>
-        <div class="scroll"><table class="pay tg">
-            <thead><tr><th>Nhân viên</th><th>Ngày</th><th>Vào ca</th><th>Lý do</th><th></th></tr></thead>
-            <tbody>
-                @foreach (var x in _lateWait)
-                {
-                    <tr><td>@x.Name</td><td class="t">@Fmt.Dm(x.Day)</td><td class="t">@Fmt.Hm(x.In) <small style="color:var(--red)">muộn @x.LateMin phút</small></td>
-                        <td>@x.Reason</td>
-                        <td style="white-space:nowrap"><button type="button" style="min-height:32px;padding:0 12px" @onclick="() => DecideLate(x, true)">Duyệt</button> <button type="button" class="ghost" style="min-height:32px;padding:0 12px" @onclick="() => DecideLate(x, false)">Từ chối</button></td></tr>
-                }
-            </tbody>
-        </table></div>
-    }
     @if (_team.Count > 1)
     {
         <h3 class="s" style="margin-top:28px">Hôm nay của nhóm</h3>
@@ -268,6 +269,16 @@
     {
         if (await Run(() => Att.SubmitLateAsync(_lateWhy), "Đã gửi đơn đi trễ, chờ Admin duyệt"))
             await CloseDialog("lateask");
+    }
+
+    private bool _scrolled;
+
+    /// <summary>Opened from a notification or Tổng quan with #duyet-di-tre: scroll to the approval table once it renders.</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_scrolled || !Loaded || _lateWait.Count == 0 || !Nav.Uri.EndsWith("#duyet-di-tre")) return;
+        _scrolled = true;
+        await JS.InvokeVoidAsync("kd.scrollTo", "duyet-di-tre");
     }
 
     private Task DecideLate(AttendanceService.LateItem x, bool ok) =>
