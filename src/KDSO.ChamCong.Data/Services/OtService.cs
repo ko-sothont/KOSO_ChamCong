@@ -84,7 +84,9 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
             if (from < e0 && to > s0)
                 throw new InvalidOperationException($"Chưa chấm ra thì giờ OT phải ngoài giờ hành chính ({Fmt.Hm(s0)}–{Fmt.Hm(e0)}): bắt đầu từ {Fmt.Hm(e0)} trở đi");
         }
-        if (a.CheckOut is { } outAt && to > outAt)
+        // DECISIONS 36: with an OT punch pair the request may run to the OT check-out (open pair: no limit yet).
+        var lastOut = a.OtIn != null ? a.OtOut : a.CheckOut;
+        if (lastOut is { } outAt && to > outAt)
             throw new InvalidOperationException($"Giờ kết thúc OT không được sau giờ chấm ra ({Fmt.Hm(outAt)})");
         // A request already decided can be filed again (e.g. worked longer than first declared): it waits for approval again.
         var again = a.Ot != null;

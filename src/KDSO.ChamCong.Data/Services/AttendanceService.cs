@@ -57,6 +57,8 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         LeaveTo = a.LeaveTo,
         In = a.CheckIn,
         Out = a.CheckOut,
+        OtIn = a.OtIn,
+        OtOut = a.OtOut,
         OtFrom = a.Ot?.FromTime,
         OtTo = a.Ot?.ToTime,
         OtRequestDate = a.Ot?.RequestedAt.Date,
@@ -97,7 +99,22 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
             msg = $"Ra ca lúc {Fmt.Hm(now)}";
             await AddDefaultAllocationAsync(r);
         }
-        else throw new InvalidOperationException("Hôm nay bạn đã chấm vào và ra. Muốn đổi giờ hãy sửa ở Bảng công.");
+        else if (r.OtIn == null)
+        {
+            // DECISIONS 36: coming back after check-out is OT, from the shift end on (any time on a day off).
+            var sh = AttendanceRules.Shift(today, await RuleContextAsync());
+            if (sh != null && now.TotalMinutes < sh.End)
+                throw new InvalidOperationException($"Bạn đã ra ca. Vào ca tăng ca được từ {Fmt.Hm(TimeSpan.FromMinutes(sh.End))} (sau giờ hết ca)");
+            r.OtIn = now;
+            msg = $"Vào ca tăng ca lúc {Fmt.Hm(now)}";
+        }
+        else if (r.OtOut == null)
+        {
+            if (now <= r.OtIn) throw new InvalidOperationException("Giờ ra phải sau giờ vào");
+            r.OtOut = now;
+            msg = $"Ra ca tăng ca lúc {Fmt.Hm(now)}";
+        }
+        else throw new InvalidOperationException("Hôm nay bạn đã chấm vào, ra và ca tăng ca. Muốn đổi giờ hãy sửa ở Bảng công.");
         r.UpdatedAt = DateTimeOffset.UtcNow;
         r.UpdatedBy = me;
         await db.SaveChangesAsync();
@@ -269,6 +286,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
                         tip.Add((lt.TryGetValue(rec.Status!, out var t) ? t.Name : rec.Status == "L" ? "Lễ" : rec.Status == "V" ? "Vắng" : rec.Status!)
                                 + (rec.LeavePart is "am" or "pm" or "half" ? " (nửa ngày)" : ""));
                     if (rec.CheckIn != null) tip.Add($"{Fmt.Hm(rec.CheckIn)}{(rec.CheckOut != null ? "–" + Fmt.Hm(rec.CheckOut) : "")}");
+                    if (rec.OtIn != null) tip.Add($"Chấm tăng ca {Fmt.Hm(rec.OtIn)}–{(rec.OtOut != null ? Fmt.Hm(rec.OtOut) : "chưa ra")}");
                     if (MonthCloseService.ParseStaffEdit(rec.StaffEdit) is { } se)
                         tip.Add($"Nhân viên sửa khi được mở lại ({se.Ft}), trước đó: {se.From} — chờ Admin kiểm tra");
                     if (c?.Neg > 0) tip.Add($"Giờ âm −{Fmt.Num(c.Neg)} giờ ({ctx.LeaveTypeOf(rec.Status)?.Name}{(rec.LeavePart == "am" ? ", buổi sáng" : rec.LeavePart == "pm" ? ", buổi chiều" : rec.LeavePart == "hours" ? $", {Fmt.Hm(rec.LeaveFrom)}–{Fmt.Hm(rec.LeaveTo)}" : "")})");

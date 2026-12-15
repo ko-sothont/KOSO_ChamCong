@@ -362,7 +362,15 @@
         _shiftEnd = sh == null ? null : TimeSpan.FromMinutes(sh.End);
         var from = _shiftEnd ?? _dayRec?.CheckIn ?? _ctx.Settings.WorkEnd;
         var to = _dayRec?.CheckOut ?? from.Add(TimeSpan.FromHours(2));
-        if (_dayRec?.Ot is { } old) { from = old.FromTime; to = _dayRec.CheckOut is { } co && co > old.ToTime ? co : old.ToTime; }
+        if (_dayRec?.OtIn is { } oi)
+        {
+            // DECISIONS 36: OT punch pair. Start at the pair unless the main check-out already ran past the shift by the OT minimum.
+            var stayed = _shiftEnd is { } se && _dayRec.CheckOut is { } co0 && (co0 - se).TotalMinutes >= Math.Max(30, _ctx.Settings.OtMin);
+            if (_shiftEnd != null && !stayed) from = oi;
+            to = _dayRec.OtOut ?? oi.Add(TimeSpan.FromHours(2));
+        }
+        var last = _dayRec?.OtIn != null ? _dayRec.OtOut : _dayRec?.CheckOut;
+        if (_dayRec?.Ot is { } old) { from = old.FromTime; to = last is { } co && co > old.ToTime ? co : old.ToTime; }
         _o.From = TimeOnly.FromTimeSpan(from);
         _o.To = TimeOnly.FromTimeSpan(to < from ? from : to);
         Preview();
@@ -371,7 +379,7 @@
     private void Preview()
     {
         if (_ctx == null || _dayRec == null) { _previewH = 0; return; }
-        if (_dayRec.CheckIn != null && _dayRec.CheckOut == null)
+        if (_dayRec.CheckIn != null && (_dayRec.CheckOut == null || (_dayRec.OtIn != null && _dayRec.OtOut == null)))
         {
             // Not checked out: estimate from the requested window (lunch excluded on a full day, rounded down to 30').
             int F(TimeSpan t) => (int)t.TotalMinutes;

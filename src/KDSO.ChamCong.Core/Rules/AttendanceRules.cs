@@ -119,15 +119,22 @@ public static class AttendanceRules
         var qt = Tm(r.OtTo);
         var ls = Tm(ctx.Settings.LunchStart);
         var le = Tm(ctx.Settings.LunchEnd);
-        int ReqOt(int lo, int? hi)
+        int ReqRaw(int lo, int? hi)
         {
             if (!q || qf == null || qt == null || hi == null) return 0;
             var s = Math.Max(qf.Value, lo);
             var e = Math.Min(qt.Value, hi.Value);
             var m = Math.Max(0, e - s);
             if (sh == null || sh.Weight == 1) m -= Math.Max(0, Math.Min(e, le) - Math.Max(s, ls));
-            return R30(m);
+            return Math.Max(0, m);
         }
+        // DECISIONS 36: the OT punch pair after check-out. Left open on a past day it runs to the request end,
+        // like a missing check-out (NoOut) does for the main pair.
+        var oi = Tm(r.OtIn);
+        var oo = Tm(r.OtOut) ?? (ds < ctx.Today ? qt : null);
+        var segOt = oi != null ? ReqRaw(oi.Value, oo) : 0;
+        int ReqOt(int lo, int? hi) => R30(ReqRaw(lo, hi) + segOt);
+        if (oi != null && Tm(r.OtOut) is { } oc) o.OtSeg = Math.Max(0, oc - oi.Value);
 
         if (b == null)
         {
@@ -172,10 +179,12 @@ public static class AttendanceRules
         o.Mk = mk;
         o.Late -= mk;
         var ot = ReqOt(oe, b);
+        var mainOt = R30(ReqRaw(oe, b)); // OT inside the main pair; the OT pair is outside mins
         o.Ot = ot;
+        o.OtSegOt = ot - mainOt;
         o.Otn = 0;
         o.Extra = Math.Max(0, b.Value - oe);
-        var baseM = Math.Min(Math.Max(0, mins - ot), sh.Std - o.Late);
+        var baseM = Math.Min(Math.Max(0, mins - mainOt), sh.Std - o.Late);
         var avail = Math.Max(0, w - o.Lv - o.Abs);
         var need = sh.Std * avail / w;
         var ratio = need != 0 ? Math.Min(baseM, need) / need : 0;
@@ -219,7 +228,7 @@ public static class AttendanceRules
         var pool = 0;
         foreach (var (d, c) in cs)
         {
-            var sp = c != null && c.St == "" && c.Late == 0 && c.Base != null ? Math.Max(0, c.Extra - c.Ot) : 0;
+            var sp = c != null && c.St == "" && c.Late == 0 && c.Base != null ? Math.Max(0, c.Extra - (c.Ot - c.OtSegOt)) : 0;
             if (sp > 0) { pool += sp; p.Sources.Add((d, sp)); }
         }
         var lm = ctx.Settings.LateMakeupMax;

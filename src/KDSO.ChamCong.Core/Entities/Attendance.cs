@@ -9,6 +9,9 @@ public class Attendance
     public DateTime WorkDate { get; set; }
     public TimeSpan? CheckIn { get; set; }
     public TimeSpan? CheckOut { get; set; }
+    /// <summary>DECISIONS 36: second punch pair after check-out ("Vào ca tăng ca" / "Ra ca tăng ca").</summary>
+    public TimeSpan? OtIn { get; set; }
+    public TimeSpan? OtOut { get; set; }
     /// <summary>Leave type code | 'L' holiday | 'V' absent | null = working.</summary>
     public string? Status { get; set; }
     /// <summary>'full' | 'am' | 'pm' | 'half' | 'hours' (Nghỉ điều chỉnh by time range LeaveFrom–LeaveTo)</summary>

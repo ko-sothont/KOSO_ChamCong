@@ -274,7 +274,7 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
         var otMin = s.OtMin > 0 ? s.OtMin : 30;
         var ld = recs.Where(r => r.Ot == null && string.IsNullOrEmpty(r.Status))
             .Select(r => (r.WorkDate, c: AttendanceRules.Calc(inputs[r.WorkDate], r.WorkDate, ctx)))
-            .Where(x => x.c != null && x.c.Extra >= otMin && today <= ReqDl(x.WorkDate))
+            .Where(x => x.c != null && x.c.Extra + x.c.OtSeg >= otMin && today <= ReqDl(x.WorkDate))
             .OrderBy(x => x.WorkDate).ToList();
         if (ld.Count > 0)
             list.Add(new TodoItem($"{ld.Count} ngày ra muộn chưa xác nhận OT",

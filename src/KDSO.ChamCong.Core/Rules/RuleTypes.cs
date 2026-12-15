@@ -41,6 +41,9 @@ public sealed class DayInput
     public TimeSpan? LeaveTo { get; set; }
     public TimeSpan? In { get; set; }
     public TimeSpan? Out { get; set; }
+    /// <summary>DECISIONS 36: second punch pair after check-out ("Vào ca tăng ca" / "Ra ca tăng ca").</summary>
+    public TimeSpan? OtIn { get; set; }
+    public TimeSpan? OtOut { get; set; }
     /// <summary>otReq present (with from/to).</summary>
     public TimeSpan? OtFrom { get; set; }
     public TimeSpan? OtTo { get; set; }
@@ -84,6 +87,10 @@ public sealed class DayResult
     public decimal W { get; set; }
     public int Std { get; set; }
     public int Extra { get; set; }
+    /// <summary>Minutes of the closed OT punch pair (OtIn–OtOut). Not part of Extra, so it never feeds the week late pool.</summary>
+    public int OtSeg { get; set; }
+    /// <summary>Part of Ot that comes from the OT pair (so the week pool only nets main-pair OT off Extra).</summary>
+    public int OtSegOt { get; set; }
     public bool NoOut { get; set; }
     public bool Open { get; set; }
     public string Sym { get; set; } = "";

@@ -1,0 +1,94 @@
+using System.Security.Claims;
+using KDSO.ChamCong.Core.Entities;
+using KDSO.ChamCong.Data;
+using KDSO.ChamCong.Data.Seed;
+using KDSO.ChamCong.Data.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
+using static KDSO.ChamCong.Tests.TestIds;
+
+namespace KDSO.ChamCong.Tests.Services;
+
+/// <summary>DECISIONS 36: after check-out the punch button records a second pair, "Vào ca tăng ca" / "Ra ca tăng ca".</summary>
+public sealed class OtPunchTests : IAsyncLifetime
+{
+    private readonly string _cs = $"Server=(localdb)\\MSSQLLocalDB;Database=KdsoTest_otp_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 11, 8, 0, 0, TimeSpan.FromHours(7)));
+    private static readonly DateTime Today = new(2026, 12, 11);
+
+    private AppDbContext Db() => new(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(_cs).Options);
+
+    private sealed class User(string email) : IUserContext
+    {
+        public Task<ClaimsPrincipal> GetUserAsync() => Task.FromResult(new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Email, email), new Claim(ClaimTypes.Name, email)], "test")));
+    }
+
+    private AttendanceService Svc() =>
+        new(Db(), new AccessService(Db(), new User("nv003@t.local"), new VnClock(_time)), new ChangeNotifier());
+
+    private async Task<string> PunchAt(string hm)
+    {
+        var t = TimeSpan.Parse(hm);
+        _time.SetUtcNow(new DateTimeOffset(Today.Add(t), TimeSpan.FromHours(7)));
+        return await Svc().PunchAsync();
+    }
+
+    public async Task InitializeAsync()
+    {
+        await using var db = Db();
+        await db.Database.MigrateAsync();
+        await DefaultSeed.EnsureAsync(db, null);
+        db.Employees.Add(new Employee { Id = E("NV003"), Code = "NV003", Name = "Nhân viên A", Email = "nv003@t.local", Sort = 3, JoinDate = new DateTime(2025, 1, 1) });
+        await db.SaveWithIdsAsync("users");
+    }
+
+    public async Task DisposeAsync()
+    {
+        await using var db = Db();
+        await db.Database.EnsureDeletedAsync();
+    }
+
+    [Fact]
+    public async Task Fourth_and_fifth_punch_record_the_ot_pair()
+    {
+        await PunchAt("08:00");
+        await PunchAt("17:30");
+        Assert.StartsWith("Vào ca tăng ca", await PunchAt("19:00"));
+        Assert.StartsWith("Ra ca tăng ca", await PunchAt("22:00"));
+        var r = await Svc().GetDayAsync(E("NV003"), Today);
+        Assert.Equal(TimeSpan.Parse("17:30"), r!.CheckOut);
+        Assert.Equal(TimeSpan.Parse("19:00"), r.OtIn);
+        Assert.Equal(TimeSpan.Parse("22:00"), r.OtOut);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => PunchAt("22:30"));
+        Assert.Contains("tăng ca", ex.Message);
+    }
+
+    [Fact]
+    public async Task Ot_request_may_run_to_the_ot_check_out()
+    {
+        await PunchAt("08:00");
+        await PunchAt("17:30");
+        await PunchAt("19:00");
+        await PunchAt("22:00");
+        var access = new AccessService(Db(), new User("nv003@t.local"), new VnClock(_time));
+        var notifier = new ChangeNotifier();
+        var ot = new OtService(Db(), access, new AttendanceService(Db(), access, notifier), notifier);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            ot.SubmitAsync(E("NV003"), Today, TimeSpan.Parse("19:00"), TimeSpan.Parse("22:30"), null, null, "dự án gấp"));
+        Assert.Contains("22:00", ex.Message);
+        await ot.SubmitAsync(E("NV003"), Today, TimeSpan.Parse("19:00"), TimeSpan.Parse("22:00"), null, null, "dự án gấp");
+        var r = await Svc().GetDayAsync(E("NV003"), Today);
+        var c = Core.Rules.AttendanceRules.Calc(AttendanceService.ToInput(r!), Today, await Svc().RuleContextAsync())!;
+        Assert.Equal(180, c.Ot);
+    }
+
+    [Fact]
+    public async Task Ot_pair_cannot_start_before_shift_end()
+    {
+        await PunchAt("08:00");
+        await PunchAt("16:00");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => PunchAt("16:30"));
+        Assert.Contains("17:30", ex.Message);
+    }
+}

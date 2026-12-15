@@ -61,6 +61,14 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("note");
 
+                    b.Property<TimeSpan?>("OtIn")
+                        .HasColumnType("time")
+                        .HasColumnName("ot_in");
+
+                    b.Property<TimeSpan?>("OtOut")
+                        .HasColumnType("time")
+                        .HasColumnName("ot_out");
+
                     b.Property<string>("StaffEdit")
                         .HasColumnType("nvarchar(max)")
                         .HasColumnName("staff_edit");
