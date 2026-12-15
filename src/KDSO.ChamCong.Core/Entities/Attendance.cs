@@ -12,6 +12,12 @@ public class Attendance
     /// <summary>DECISIONS 36: second punch pair after check-out ("Vào ca tăng ca" / "Ra ca tăng ca").</summary>
     public TimeSpan? OtIn { get; set; }
     public TimeSpan? OtOut { get; set; }
+    /// <summary>DECISIONS 37: đơn đi trễ. Status 'wait' | 'ok' | 'no'; DecidedBy null = owner.</summary>
+    public string? LateStatus { get; set; }
+    public string? LateReason { get; set; }
+    public DateTimeOffset? LateRequestedAt { get; set; }
+    public int? LateDecidedBy { get; set; }
+    public DateTimeOffset? LateDecidedAt { get; set; }
     /// <summary>Leave type code | 'L' holiday | 'V' absent | null = working.</summary>
     public string? Status { get; set; }
     /// <summary>'full' | 'am' | 'pm' | 'half' | 'hours' (Nghỉ điều chỉnh by time range LeaveFrom–LeaveTo)</summary>

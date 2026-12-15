@@ -83,6 +83,63 @@ public sealed class OtPunchTests : IAsyncLifetime
         Assert.Equal(180, c.Ot);
     }
 
+    // ===== DECISIONS 37: đơn đi trễ =====
+
+    private AttendanceService As(string email) =>
+        new(Db(), new AccessService(Db(), new User(email), new VnClock(_time)), new ChangeNotifier());
+
+    private async Task AddAdminAsync()
+    {
+        await using var db = Db();
+        db.Employees.Add(new Employee { Id = E("NV001"), Code = "NV001", Name = "Quản trị", Email = "nv001@t.local", IsAdmin = true, Sort = 1, JoinDate = new DateTime(2025, 1, 1) });
+        await db.SaveWithIdsAsync("users");
+    }
+
+    [Fact]
+    public async Task Late_request_needs_more_than_30_minutes_late()
+    {
+        await PunchAt("08:20");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Svc().SubmitLateAsync("kẹt xe"));
+        Assert.Contains("30 phút", ex.Message);
+    }
+
+    [Fact]
+    public async Task Admin_approves_late_request_and_the_day_is_on_time()
+    {
+        await AddAdminAsync();
+        await PunchAt("09:00");
+        await Svc().SubmitLateAsync("kẹt xe");
+        Assert.Equal("wait", (await Svc().GetDayAsync(E("NV003"), Today))!.LateStatus);
+
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Svc().DecideLateAsync(E("NV003"), Today, true));
+        var admin = As("nv001@t.local");
+        Assert.Single(await admin.PendingLateAsync());
+        await admin.DecideLateAsync(E("NV003"), Today, true);
+
+        await PunchAt("17:30");
+        var r = (await Svc().GetDayAsync(E("NV003"), Today))!;
+        Assert.Equal("ok", r.LateStatus);
+        Assert.Equal(E("NV001"), r.LateDecidedBy);
+        var c = Core.Rules.AttendanceRules.Calc(AttendanceService.ToInput(r), Today, await Svc().RuleContextAsync())!;
+        Assert.Equal(0, c.Late);
+        Assert.Equal(1, c.Cong);
+        Assert.Empty(await admin.PendingLateAsync());
+    }
+
+    [Fact]
+    public async Task Rejected_late_request_keeps_the_late_minutes()
+    {
+        await AddAdminAsync();
+        await PunchAt("09:00");
+        await Svc().SubmitLateAsync("ngủ quên");
+        await As("nv001@t.local").DecideLateAsync(E("NV003"), Today, false);
+        await PunchAt("17:30");
+        var r = (await Svc().GetDayAsync(E("NV003"), Today))!;
+        var c = Core.Rules.AttendanceRules.Calc(AttendanceService.ToInput(r), Today, await Svc().RuleContextAsync())!;
+        Assert.Equal("no", r.LateStatus);
+        Assert.Equal(60, c.Late);
+    }
+
     [Fact]
     public async Task Ot_pair_cannot_start_before_shift_end()
     {

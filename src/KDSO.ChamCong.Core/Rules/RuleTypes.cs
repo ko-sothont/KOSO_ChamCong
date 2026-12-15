@@ -44,6 +44,8 @@ public sealed class DayInput
     /// <summary>DECISIONS 36: second punch pair after check-out ("Vào ca tăng ca" / "Ra ca tăng ca").</summary>
     public TimeSpan? OtIn { get; set; }
     public TimeSpan? OtOut { get; set; }
+    /// <summary>DECISIONS 37: đơn đi trễ 'wait' | 'ok' | 'no' | null. 'ok' = the day counts as on time.</summary>
+    public string? LateStatus { get; set; }
     /// <summary>otReq present (with from/to).</summary>
     public TimeSpan? OtFrom { get; set; }
     public TimeSpan? OtTo { get; set; }

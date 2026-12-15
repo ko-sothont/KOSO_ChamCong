@@ -104,6 +104,8 @@ public static class AttendanceRules
         if (st != "" && !ng && (st == "L" || lt?.Paid == true)) o.Ph = hrs ?? NegH(ds, halfKey, ctx);
         var lsym = st != "" ? (ng ? "−" + Fmt.Num(o.Neg) : (part < 1 ? "½" : "") + ctx.LeaveSymbol(st)) : "";
         var a = Tm(r.In);
+        // DECISIONS 37: an approved đơn đi trễ counts the day as on time (no late, full hours from shift start).
+        if (r.LateStatus == "ok" && sh != null && st == "" && a > sh.Start) a = sh.Start;
         var b = Tm(r.Out);
         if (a == null)
         {

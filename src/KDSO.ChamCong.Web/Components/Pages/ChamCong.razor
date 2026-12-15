@@ -50,6 +50,14 @@
                         <div><small>Ra tăng ca</small><span class="t @(r.OtOut != null ? "" : "no")">@(r.OtOut != null ? Fmt.Hm(r.OtOut) : "--:--")</span></div>
                     </div>
                 }
+                @if (r?.LateStatus != null)
+                {
+                    <div class="al">Đơn đi trễ: @(r.LateStatus == "ok" ? "đã được duyệt, hôm nay tính như đến đúng giờ" : r.LateStatus == "no" ? "bị từ chối, vẫn tính đi muộn" : "đang chờ Admin duyệt")</div>
+                }
+                else if (r?.CheckIn != null && LateOf(c) > _lateLim && string.IsNullOrEmpty(r.Status))
+                {
+                    <div class="al">Vào muộn @LateOf(c) phút · <a href="" @onclick="OpenLate" @onclick:preventDefault>Gửi đơn đi trễ</a></div>
+                }
                 @if (c?.Mk > 0)
                 {
                     <div class="al">Vào muộn @c.LateRaw phút, @(c.Late > 0 ? $"đã làm bù {c.Mk} phút, còn thiếu {c.Late} phút" : "đã làm bù đủ sau giờ ra ca")</div>
@@ -73,6 +81,21 @@
     </div>
     <ProjectDashboard />
     </div>
+    @if (_lateWait.Count > 0)
+    {
+        <h3 class="s" style="margin-top:28px">Đơn đi trễ chờ duyệt</h3>
+        <div class="scroll"><table class="pay tg">
+            <thead><tr><th>Nhân viên</th><th>Ngày</th><th>Vào ca</th><th>Lý do</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var x in _lateWait)
+                {
+                    <tr><td>@x.Name</td><td class="t">@Fmt.Dm(x.Day)</td><td class="t">@Fmt.Hm(x.In) <small style="color:var(--red)">muộn @x.LateMin phút</small></td>
+                        <td>@x.Reason</td>
+                        <td style="white-space:nowrap"><button type="button" style="min-height:32px;padding:0 12px" @onclick="() => DecideLate(x, true)">Duyệt</button> <button type="button" class="ghost" style="min-height:32px;padding:0 12px" @onclick="() => DecideLate(x, false)">Từ chối</button></td></tr>
+                }
+            </tbody>
+        </table></div>
+    }
     @if (_team.Count > 1)
     {
         <h3 class="s" style="margin-top:28px">Hôm nay của nhóm</h3>
@@ -90,6 +113,12 @@
     }
 </div></section>
 
+<dialog id="lateask" aria-labelledby="lateask-h"><form class="lf" @onsubmit="SubmitLate" @onsubmit:preventDefault><h3 id="lateask-h">Gửi đơn đi trễ?</h3>
+    <p style="margin:0">@_lateAsk</p>
+    <label>Lý do đi trễ<textarea @bind="_lateWhy" rows="2" maxlength="200" required placeholder="Ví dụ: kẹt xe, đưa con đi khám"></textarea></label>
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("lateask")'>Không</button><button>Gửi đơn đi trễ</button></div>
+</form></dialog>
 <dialog id="otask" aria-labelledby="otask-h"><div class="lf"><h3 id="otask-h">Gửi đơn OT?</h3>
     <p style="margin:0">@_otAsk</p>
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("otask")'>Không</button><button type="button" @onclick="GoOt">Có, gửi đơn OT</button></div>
@@ -147,6 +176,8 @@
     {
         _ctx = await Att.RuleContextAsync();
         _otMin = _ctx.Settings.OtMin;
+        _lateLim = _ctx.Settings.LateMakeupMax;
+        _lateWait = await Att.PendingLateAsync();
         _shiftText = $"{Fmt.Hm(_ctx.Settings.WorkStart)}–{Fmt.Hm(_ctx.Settings.WorkEnd)}";
         _me = Access.MeEmp();
         var all = await Att.GetTodayAsync();
@@ -198,9 +229,49 @@
         await Run(async () => msg = await Att.PunchAsync());
         if (msg != null) Toaster?.Show(msg);
         if (msg == null) return;
-        if (msg.StartsWith("Ra ca tăng ca")) await AskOtPair();
+        if (msg.StartsWith("Vào ca lúc")) await AskLate();
+        else if (msg.StartsWith("Ra ca tăng ca")) await AskOtPair();
         else if (msg.StartsWith("Ra ca")) { await AskOt(); await AskShort(); }
     }
+
+    // ===== DECISIONS 37: đơn đi trễ =====
+    private int _lateLim = 30;
+    private string _lateAsk = "", _lateWhy = "";
+    private IReadOnlyList<AttendanceService.LateItem> _lateWait = [];
+
+    private static int LateOf(DayResult? c) => c == null ? 0 : c.LateRaw > 0 ? c.LateRaw : c.Late;
+
+    /// <summary>Check-in more than the make-up limit (30') late → offer to file đơn đi trễ.</summary>
+    private async Task AskLate()
+    {
+        var late = await Att.TodayLateAsync();
+        if (late <= _lateLim) return;
+        await OpenLateCore(late);
+    }
+
+    private async Task OpenLate()
+    {
+        var late = await Att.TodayLateAsync();
+        if (late > _lateLim) await OpenLateCore(late);
+    }
+
+    private async Task OpenLateCore(int late)
+    {
+        Error = null;
+        _lateWhy = "";
+        _lateAsk = $"Bạn vào ca lúc {Fmt.Hm(_mine.Rec?.CheckIn ?? Access.Clock.TimeOfDay)}, muộn {late / 60}h{late % 60:00} so với giờ vào ca {Fmt.Hm(_ctx?.Settings.WorkStart)}. Bạn có muốn gửi đơn đi trễ không? Nếu Admin duyệt, hôm nay được tính như đến đúng giờ.";
+        StateHasChanged();
+        await ShowDialog("lateask");
+    }
+
+    private async Task SubmitLate()
+    {
+        if (await Run(() => Att.SubmitLateAsync(_lateWhy), "Đã gửi đơn đi trễ, chờ Admin duyệt"))
+            await CloseDialog("lateask");
+    }
+
+    private Task DecideLate(AttendanceService.LateItem x, bool ok) =>
+        Run(() => Att.DecideLateAsync(x.EmpId, x.Day, ok), ok ? $"Đã duyệt đơn đi trễ của {x.Name}" : $"Đã từ chối đơn đi trễ của {x.Name}");
 
     /// <summary>DECISIONS 36: after "Ra ca tăng ca" → "you worked this long, file đơn OT?" unless a request already covers it.</summary>
     private async Task AskOtPair()

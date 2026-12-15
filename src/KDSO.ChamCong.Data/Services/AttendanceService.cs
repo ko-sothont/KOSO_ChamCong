@@ -59,6 +59,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         Out = a.CheckOut,
         OtIn = a.OtIn,
         OtOut = a.OtOut,
+        LateStatus = a.LateStatus,
         OtFrom = a.Ot?.FromTime,
         OtTo = a.Ot?.ToTime,
         OtRequestDate = a.Ot?.RequestedAt.Date,
@@ -120,6 +121,89 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         await db.SaveChangesAsync();
         notifier.Publish(new ChangeEvent("attendance", me, today));
         return msg;
+    }
+
+    // ===== DECISIONS 37: đơn đi trễ =====
+
+    /// <summary>Late minutes of today's check-in for the signed-in employee (0 when on time or no check-in).</summary>
+    public async Task<int> TodayLateAsync()
+    {
+        await access.LoadAsync();
+        var me = access.MeEmp();
+        if (me == null) return 0;
+        var today = access.Clock.Today;
+        var r = await db.Attendance.AsNoTracking().FirstOrDefaultAsync(a => a.EmployeeId == me && a.WorkDate == today);
+        var ctx = await RuleContextAsync();
+        if (r?.CheckIn is not { } i || !string.IsNullOrEmpty(r.Status) || AttendanceRules.Shift(today, ctx) is not { } sh) return 0;
+        var late = (int)i.TotalMinutes - sh.Start;
+        return late > ctx.Settings.GraceMin ? late : 0;
+    }
+
+    /// <summary>The employee files đơn đi trễ for today's check-in, when more than the make-up limit (30') late.</summary>
+    public async Task SubmitLateAsync(string reason)
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        var me = access.MeEmp() ?? throw new UnauthorizedAccessException("Bạn chưa được liên kết với nhân viên nào");
+        if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do đi trễ");
+        var today = access.Clock.Today;
+        var ctx = await RuleContextAsync();
+        var late = await TodayLateAsync();
+        var lim = ctx.Settings.LateMakeupMax;
+        if (late <= lim) throw new InvalidOperationException($"Chỉ gửi đơn đi trễ khi vào ca muộn hơn {lim} phút");
+        var r = await db.Attendance.FirstAsync(a => a.EmployeeId == me && a.WorkDate == today);
+        if (r.LateStatus is "ok") throw new InvalidOperationException("Đơn đi trễ hôm nay đã được duyệt");
+        r.LateStatus = "wait"; r.LateReason = reason.Trim(); r.LateRequestedAt = DateTimeOffset.UtcNow;
+        r.LateDecidedBy = null; r.LateDecidedAt = null;
+        var text = $"{access.Emp(me)!.Name} gửi đơn đi trễ {Fmt.Dmy(today)}: vào ca {Fmt.Hm(r.CheckIn)}, muộn {late} phút · {reason.Trim()}";
+        var refKey = access.CodeOf(me) + "|" + today.ToString("yyyy-MM-dd");
+        foreach (var a in access.Employees.Values.Where(e => e.IsAdmin && e.Id != me && !access.IsLeft(e.Id)))
+            FeedService.Notify(db, a.Id, me, "late", text + ", chờ Admin duyệt", refKey);
+        await db.SaveChangesAsync();
+        notifier.Publish(new ChangeEvent("attendance", me, today));
+        notifier.Publish(new ChangeEvent("notifications", null, null));
+    }
+
+    public sealed record LateItem(int EmpId, string Name, DateTime Day, TimeSpan? In, int LateMin, string Reason, DateTimeOffset? At);
+
+    /// <summary>Đơn đi trễ waiting for approval (Admin only; an admin does not see their own).</summary>
+    public async Task<IReadOnlyList<LateItem>> PendingLateAsync()
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        if (!access.IsAdmin()) return [];
+        var me = access.MeEmp();
+        var ctx = await RuleContextAsync();
+        var rows = await db.Attendance.AsNoTracking().Where(a => a.LateStatus == "wait" && a.EmployeeId != me)
+            .OrderBy(a => a.WorkDate).ThenBy(a => a.LateRequestedAt).ToListAsync();
+        return rows.Select(a => new LateItem(a.EmployeeId, access.Emp(a.EmployeeId)?.Name ?? "", a.WorkDate, a.CheckIn,
+            AttendanceRules.Shift(a.WorkDate, ctx) is { } sh && a.CheckIn is { } i ? Math.Max(0, (int)i.TotalMinutes - sh.Start) : 0,
+            a.LateReason ?? "", a.LateRequestedAt)).ToList();
+    }
+
+    /// <summary>Admin approves (the day counts as on time) or rejects (late counted as usual). Notifies the employee.</summary>
+    public async Task DecideLateAsync(int empId, DateTime day, bool ok)
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        var me = access.MeEmp();
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới duyệt đơn đi trễ");
+        access.Demand(empId != me, "Không tự duyệt đơn đi trễ của chính mình");
+        var r = await db.Attendance.FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == day.Date)
+                ?? throw new InvalidOperationException("Không tìm thấy ngày công");
+        if (r.LateStatus != "wait") throw new InvalidOperationException("Đơn đi trễ này đã được xử lý");
+        var ym = Fmt.Ym(day);
+        if (await db.MonthCloses.AnyAsync(c => c.Ym == ym))
+            throw new InvalidOperationException("Tháng này đã chốt công, không duyệt được nữa");
+        r.LateStatus = ok ? "ok" : "no";
+        r.LateDecidedBy = me; r.LateDecidedAt = DateTimeOffset.UtcNow;
+        r.UpdatedAt = DateTimeOffset.UtcNow; r.UpdatedBy = me;
+        FeedService.Notify(db, empId, me, "late",
+            $"{access.Emp(me)?.Name ?? "Admin"} đã {(ok ? "duyệt" : "từ chối")} đơn đi trễ ngày {Fmt.Dmy(day)}{(ok ? ": ngày này tính như đến đúng giờ" : ": vẫn tính đi muộn")}",
+            access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"));
+        await db.SaveChangesAsync();
+        notifier.Publish(new ChangeEvent("attendance", empId, day.Date));
+        notifier.Publish(new ChangeEvent("notifications", empId, null));
     }
 
     private static void Validate(TimeSpan? @in, TimeSpan? @out)
@@ -286,6 +370,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
                         tip.Add((lt.TryGetValue(rec.Status!, out var t) ? t.Name : rec.Status == "L" ? "Lễ" : rec.Status == "V" ? "Vắng" : rec.Status!)
                                 + (rec.LeavePart is "am" or "pm" or "half" ? " (nửa ngày)" : ""));
                     if (rec.CheckIn != null) tip.Add($"{Fmt.Hm(rec.CheckIn)}{(rec.CheckOut != null ? "–" + Fmt.Hm(rec.CheckOut) : "")}");
+                    if (rec.LateStatus != null) tip.Add($"Đơn đi trễ{(string.IsNullOrEmpty(rec.LateReason) ? "" : " (" + rec.LateReason + ")")}: {(rec.LateStatus == "ok" ? "đã duyệt, tính như đến đúng giờ" : rec.LateStatus == "no" ? "bị từ chối" : "chờ Admin duyệt")}");
                     if (rec.OtIn != null) tip.Add($"Chấm tăng ca {Fmt.Hm(rec.OtIn)}–{(rec.OtOut != null ? Fmt.Hm(rec.OtOut) : "chưa ra")}");
                     if (MonthCloseService.ParseStaffEdit(rec.StaffEdit) is { } se)
                         tip.Add($"Nhân viên sửa khi được mở lại ({se.Ft}), trước đó: {se.From} — chờ Admin kiểm tra");

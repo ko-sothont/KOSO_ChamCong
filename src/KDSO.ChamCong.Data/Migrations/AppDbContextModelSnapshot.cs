@@ -40,6 +40,26 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("time")
                         .HasColumnName("check_out");
 
+                    b.Property<DateTimeOffset?>("LateDecidedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("late_decided_at");
+
+                    b.Property<int?>("LateDecidedBy")
+                        .HasColumnType("int")
+                        .HasColumnName("late_decided_by");
+
+                    b.Property<string>("LateReason")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("late_reason");
+
+                    b.Property<DateTimeOffset?>("LateRequestedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("late_requested_at");
+
+                    b.Property<string>("LateStatus")
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("late_status");
+
                     b.Property<TimeSpan?>("LeaveFrom")
                         .HasColumnType("time")
                         .HasColumnName("leave_from");

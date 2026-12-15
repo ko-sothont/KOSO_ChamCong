@@ -199,6 +199,10 @@ else
         string? msg = null;
         await Run(async () => msg = await Att.PunchAsync());
         if (msg != null) Toaster?.Show(msg);
+        // DECISIONS 37: the đơn đi trễ dialog lives on Chấm công.
+        if (msg != null && msg.StartsWith("Vào ca lúc") && await Att.TodayLateAsync() is var late
+            && late > (await Att.RuleContextAsync()).Settings.LateMakeupMax)
+            Toaster?.Show($"{msg} · muộn {late} phút. Bạn có thể gửi đơn đi trễ ở tab Chấm công");
         if (msg != null && msg.StartsWith("Ra ca tăng ca") && Access.MeEmp() is { } me
             && await Att.GetDayAsync(me, Access.Clock.Today) is { OtIn: { } a, OtOut: { } b } rec && !(rec.Ot is { } ot && ot.ToTime >= b))
         {
