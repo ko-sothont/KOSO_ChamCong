@@ -22,7 +22,8 @@
                 }
             </select></label>
             <div><div style="font-size:14px;color:var(--mute);margin-bottom:6px">Loại nghỉ</div>
-                <div class="ltypes">
+                <button type="button" class="ltsel" aria-expanded="@_typesOpen" @onclick="() => _typesOpen = !_typesOpen"><span>@(_type?.Name ?? "Chọn loại nghỉ")</span><i>@(_typesOpen ? "▴" : "▾")</i></button>
+                <div class="ltypes" hidden="@(!_typesOpen)" style="margin-top:8px">
                     @foreach (var t in _types)
                     {
                         <label><input type="radio" name="ltype" checked="@(_f.TypeCode == t.Code)" @onchange="() => SetType(t.Code)" />@t.Name</label>
@@ -168,7 +169,8 @@
         await JS.InvokeVoidAsync("eval", "document.getElementById(\u0027lnew\u0027)?.scrollIntoView({block:\u0027start\u0027})");
     }
 
-    private Task SetType(string code) => Guard(() => { _f.TypeCode = code; return Recalc(); });
+    private bool _typesOpen;
+    private Task SetType(string code) => Guard(() => { _f.TypeCode = code; _typesOpen = false; return Recalc(); });
 
     private async Task Recalc()
     {
