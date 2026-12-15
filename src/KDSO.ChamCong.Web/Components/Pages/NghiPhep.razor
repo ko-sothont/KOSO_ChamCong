@@ -29,14 +29,14 @@
                     }
                 </div></div>
             <div class="row"><label>Từ ngày<input type="date" @bind="_f.From" @bind:after="() => Guard(Recalc)" required /></label><label>Đến ngày<input type="date" @bind="_f.To" @bind:after="() => Guard(Recalc)" required /></label></div>
-            <label hidden="@(_f.From != _f.To || !(_type?.Negative ?? false))">Buổi<select @bind="_f.Part" @bind:after="() => Guard(Recalc)"><option value="full">Cả ngày</option><option value="am">Buổi sáng</option><option value="pm">Buổi chiều</option></select></label>
+            <div class="row" hidden="@(_f.Part != "hours")"><label>Nghỉ từ giờ<input type="time" @bind="_f.FromTime" @bind:after="() => Guard(Recalc)" /></label><label>Đến giờ<input type="time" @bind="_f.ToTime" @bind:after="() => Guard(Recalc)" /></label></div>
             @if (_type?.Hint != null) { <div class="lhint">@_type.Hint</div> }
             <label hidden="@(!(_type?.NeedNote ?? false) && _f.TypeCode != "R")">Nội dung<textarea @bind="_f.Reason" rows="3" maxlength="300" placeholder="Ghi rõ lý do nghỉ"></textarea></label>
             <label>Người duyệt<select @bind="_f.ApproverId">
                 @if (_approvers.Count == 0) { <option value="">Admin cao nhất duyệt</option> }
                 @foreach (var a in _approvers) { <option value="@a.EmpId">@a.Name · @a.As</option> }
             </select></label>
-            <div class="bal">Số ngày nghỉ: <b>@Fmt.Num(_days)</b>@if (_f.TypeCode == "P") {<span> · Phép năm còn <b>@Fmt.Num(_left)</b> ngày</span>}</div>
+            <div class="bal">@if (_f.Part == "hours") {<span>Số giờ nghỉ điều chỉnh: <b>@Fmt.Num(_days)</b> giờ <small style="color:var(--mute)">(đã trừ giờ nghỉ trưa)</small></span>} else {<span>Số ngày nghỉ: <b>@Fmt.Num(_days)</b></span>}@if (_f.TypeCode == "P") {<span> · Phép năm còn <b>@Fmt.Num(_left)</b> ngày</span>}</div>
             @if (Error != null) { <div class="err">@Error</div> }
             <button>Gửi đơn</button>
         </form>
@@ -55,7 +55,7 @@
                     var t = _allTypes.FirstOrDefault(x => x.Code == l.TypeCode);
                     <div class="lr @(l.Status == "revoked" ? "rv" : l.Status)">
                         <div class="hd"><b>@(Access.Emp(l.EmployeeId)?.Name ?? l.EmployeeId)</b><span class="st @(l.Status == "revoked" ? "rv" : l.Status)">@LeaveService.StatusNames[l.Status]</span></div>
-                        <div><b>@(t?.Name ?? l.TypeCode)</b> · @LeaveService.Range(l) · @Fmt.Num(l.Days) ngày</div>
+                        <div><b>@(t?.Name ?? l.TypeCode)</b> · @LeaveService.Range(l) · @LeaveService.Amount(l)</div>
                         @if (!string.IsNullOrEmpty(l.Reason)) { <div class="sub" style="margin:0">@l.Reason</div> }
                         <div class="sub" style="margin:0;font-size:13px">Người duyệt: @(Access.Emp(l.ApproverId)?.Name ?? "Admin")@if (l.DecidedAt != null) {<span> · @(Access.Emp(l.DecidedBy)?.Name ?? "Admin") @(l.Status == "ok" ? "duyệt" : l.Status == "no" ? "từ chối" : "thu hồi") lúc @l.DecidedAt.Value.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")@(l.DecidedReason != null ? ": " + l.DecidedReason : "")</span>}</div>
                         @if (l.Status == "wait" && Leave.CanDecide(l))
@@ -146,9 +146,10 @@
         _ => _list.ToList(),
     };
 
-    // Opened from the early check-out prompt on Chấm công: /nghi-phep?dc=yyyy-MM-dd&buoi=pm|full
+    // Opened from the early check-out prompt on Chấm công: /nghi-phep?dc=yyyy-MM-dd&tu=HH:mm&den=HH:mm
     [SupplyParameterFromQuery(Name = "dc")] public string? DcDay { get; set; }
-    [SupplyParameterFromQuery(Name = "buoi")] public string? DcPart { get; set; }
+    [SupplyParameterFromQuery(Name = "tu")] public string? DcFrom { get; set; }
+    [SupplyParameterFromQuery(Name = "den")] public string? DcTo { get; set; }
     private bool _dcOpened;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -159,7 +160,8 @@
         var dc = _types.FirstOrDefault(t => t.Negative);
         if (dc == null) return;
         _f.EmployeeId = _meEmp.Id; _f.TypeCode = dc.Code; _f.From = d; _f.To = d;
-        _f.Part = DcPart is "am" or "pm" ? DcPart : "full";
+        if (TimeOnly.TryParse(DcFrom, out var tf)) _f.FromTime = tf;
+        if (TimeOnly.TryParse(DcTo, out var tt)) _f.ToTime = tt;
         _f.Reason = "Về sớm, thiếu giờ so với ca";
         await Guard(Recalc);
         StateHasChanged();
@@ -172,8 +174,16 @@
     {
         if (_f.To < _f.From) _f.To = _f.From;
         _type = _types.FirstOrDefault(t => t.Code == _f.TypeCode);
-        if (!(_type?.Negative ?? false)) _f.Part = "full";
-        _days = await Leave.CountDaysAsync(_f.From, _f.To, _f.From == _f.To ? _f.Part : "full");
+        // DECISIONS 34: Nghỉ điều chỉnh on one day is chosen by time range; other types are whole days.
+        _f.Part = (_type?.Negative ?? false) && _f.From == _f.To ? "hours" : "full";
+        if (_f.Part == "hours")
+        {
+            var st = (await Att.RuleContextAsync()).Settings;
+            _f.FromTime ??= TimeOnly.FromTimeSpan(st.WorkStart);
+            _f.ToTime ??= TimeOnly.FromTimeSpan(st.WorkEnd);
+            _days = await Leave.CountHoursAsync(_f.From, _f.FromTime.Value, _f.ToTime.Value);
+        }
+        else _days = await Leave.CountDaysAsync(_f.From, _f.To, "full");
         if (!string.IsNullOrEmpty(_f.EmployeeId))
         {
             _approvers = await Leave.ApproverChoicesAsync(_f.EmployeeId);

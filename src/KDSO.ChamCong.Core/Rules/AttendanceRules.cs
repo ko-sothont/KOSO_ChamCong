@@ -69,6 +69,22 @@ public static class AttendanceRules
         return half == "am" ? (ls - st) / 60m : half == "pm" ? (en - le) / 60m : half == "half" ? FullStdH(ctx) / 2 : FullStdH(ctx);
     }
 
+    /// <summary>DECISIONS 34: hours of a Nghỉ điều chỉnh time range inside the shift, lunch excluded.</summary>
+    public static decimal NegRange(DateTime d, TimeSpan from, TimeSpan to, RuleContext ctx)
+    {
+        var sh = Shift(d, ctx);
+        if (sh == null) return 0;
+        int s = Math.Max((int)from.TotalMinutes, sh.Start), e = Math.Min((int)to.TotalMinutes, sh.End);
+        if (e <= s) return 0;
+        var m = e - s;
+        if (sh.Weight == 1)
+        {
+            int ls = Tm(ctx.Settings.LunchStart), le = Tm(ctx.Settings.LunchEnd);
+            m -= Math.Max(0, Math.Min(e, le) - Math.Max(s, ls));
+        }
+        return Math.Max(0, m) / 60m;
+    }
+
     public static DayResult? Calc(DayInput? r, DateTime ds, RuleContext ctx)
     {
         if (r == null) return null;
@@ -76,15 +92,16 @@ public static class AttendanceRules
         var w = sh?.Weight ?? 0;
         var g = ctx.Settings.GraceMin;
         var st = r.Status ?? "";
-        var part = r.LeaveFraction == 0.5m ? 0.5m : 1;
+        decimal? hrs = r.HalfPart == "hours" && r.LeaveFrom is { } lf && r.LeaveTo is { } lt0 && sh != null ? NegRange(ds, lf, lt0, ctx) : null;
+        var part = hrs != null ? Math.Min(1, hrs.Value * 60 / sh!.Std) : r.LeaveFraction == 0.5m ? 0.5m : 1;
         var o = new DayResult { Dt = Dtype(ds, ctx), St = st };
         if (st == "V") o.Abs = w * part;
         else if (st != "") o.Lv = w * part;
         var lt = st != "" ? ctx.LeaveTypeOf(st) : null;
         var ng = lt?.Negative == true;
         var halfKey = part < 1 ? (r.HalfPart ?? "half") : "full";
-        if (ng) o.Neg = NegH(ds, halfKey, ctx);
-        if (st != "" && !ng && (st == "L" || lt?.Paid == true)) o.Ph = NegH(ds, halfKey, ctx);
+        if (ng) o.Neg = hrs ?? NegH(ds, halfKey, ctx);
+        if (st != "" && !ng && (st == "L" || lt?.Paid == true)) o.Ph = hrs ?? NegH(ds, halfKey, ctx);
         var lsym = st != "" ? (ng ? "−" + Fmt.Num(o.Neg) : (part < 1 ? "½" : "") + ctx.LeaveSymbol(st)) : "";
         var a = Tm(r.In);
         var b = Tm(r.Out);

@@ -193,7 +193,7 @@
         await ShowDialog("otask");
     }
 
-    private string _offAsk = "", _offPart = "full";
+    private string _offAsk = "", _offFrom = "", _offTo = "";
 
     /// <summary>DECISIONS 33: check-out before shift end with fewer hours than the shift → offer to file Nghỉ điều chỉnh.</summary>
     private async Task AskShort()
@@ -208,7 +208,7 @@
         var c = AttendanceRules.Calc(AttendanceService.ToInput(rec), day, _ctx);
         if (c == null || c.Mins >= sh.Std) return;
         var miss = sh.Std - c.Mins;
-        _offPart = miss <= sh.Std / 2 ? "pm" : "full";
+        _offFrom = Fmt.Hm(outAt); _offTo = Fmt.Hm(TimeSpan.FromMinutes(sh.End));
         _offAsk = $"Bạn ra ca lúc {Fmt.Hm(outAt)}, trước giờ hết ca {Fmt.Hm(TimeSpan.FromMinutes(sh.End))}. Hôm nay mới làm {Fmt.Num(c.Mins / 60m)}/{Fmt.Num(sh.Std / 60m)} giờ, còn thiếu {Fmt.Num(miss / 60m)} giờ. Bạn có muốn xin nghỉ điều chỉnh (off điều chỉnh) cho phần thiếu không?";
         StateHasChanged();
         await ShowDialog("offask");
@@ -217,7 +217,7 @@
     private async Task GoOff()
     {
         await CloseDialog("offask");
-        Nav.NavigateTo($"/nghi-phep?dc={Access.Clock.Today:yyyy-MM-dd}&buoi={_offPart}");
+        Nav.NavigateTo($"/nghi-phep?dc={Access.Clock.Today:yyyy-MM-dd}&tu={_offFrom}&den={_offTo}");
     }
 
     private async Task GoOt()

@@ -84,7 +84,7 @@ public static class AllocationRules
 
     /// <summary>Reference keepT: times (and allocation) are kept when working, half-day leave or business trip.</summary>
     public static bool KeepTimes(string? status, string? leavePart) =>
-        string.IsNullOrEmpty(status) || leavePart is "am" or "pm" or "half" || status == "CT";
+        string.IsNullOrEmpty(status) || leavePart is "am" or "pm" or "half" or "hours" || status == "CT";
 
     /// <summary>
     /// Reference alTot = keepT ? wh(edRec) : 0. edRec carries only status, half day and times (no OT request),

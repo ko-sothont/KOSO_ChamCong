@@ -11,6 +11,9 @@ public sealed class LeaveForm
     public DateTime From { get; set; }
     public DateTime To { get; set; }
     public string Part { get; set; } = "full";
+    /// <summary>Nghỉ điều chỉnh on one day: time range (Part = "hours").</summary>
+    public TimeOnly? FromTime { get; set; }
+    public TimeOnly? ToTime { get; set; }
     public string? Reason { get; set; }
     public string? ApproverId { get; set; }
 }
@@ -67,6 +70,9 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         return AttendanceRules.LeaveDays(from, to, part, ctx).Sum(x => x.W);
     }
 
+    public async Task<decimal> CountHoursAsync(DateTime day, TimeOnly from, TimeOnly to) =>
+        to <= from ? 0 : AttendanceRules.NegRange(day.Date, from.ToTimeSpan(), to.ToTimeSpan(), await att.RuleContextAsync());
+
     public async Task<Guid> SubmitAsync(LeaveForm f)
     {
         await access.LoadAsync();
@@ -81,8 +87,17 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         // DECISIONS 32: half a day off is only "Nghỉ điều chỉnh" (negative hours); every other type is whole days.
         if (part != "full" && !type.Negative)
             throw new InvalidOperationException("Nghỉ nửa ngày chỉ dùng loại Nghỉ điều chỉnh. Các loại nghỉ khác tính cả ngày");
+        // DECISIONS 34: Nghỉ điều chỉnh on one day is chosen by time range; Days then holds the hours.
+        decimal? hours = null;
+        if (part == "hours")
+        {
+            if (f.FromTime is not { } ft || f.ToTime is not { } tt) throw new InvalidOperationException("Chọn giờ bắt đầu và giờ kết thúc nghỉ");
+            if (tt <= ft) throw new InvalidOperationException("Giờ kết thúc nghỉ phải sau giờ bắt đầu");
+            hours = AttendanceRules.NegRange(f.From.Date, ft.ToTimeSpan(), tt.ToTimeSpan(), await att.RuleContextAsync());
+            if (hours <= 0) throw new InvalidOperationException("Khoảng giờ đã chọn không nằm trong giờ làm của ca");
+        }
         if (type.NeedNote && string.IsNullOrWhiteSpace(f.Reason)) throw new InvalidOperationException("Loại nghỉ này cần ghi rõ nội dung");
-        var days = await CountDaysAsync(f.From, f.To, part);
+        var days = hours ?? await CountDaysAsync(f.From, f.To, part);
         if (days <= 0) throw new InvalidOperationException("Khoảng ngày đã chọn không có ngày làm việc");
         if (type.MaxDays is { } mx && days > mx) throw new InvalidOperationException($"{type.Name}: tối đa {Fmt.Num(mx)} ngày mỗi lần");
         var overlap = await db.LeaveRequests.AnyAsync(l => l.EmployeeId == f.EmployeeId && (l.Status == "wait" || l.Status == "ok")
@@ -93,12 +108,12 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         var l = new LeaveRequest
         {
             Id = Guid.NewGuid(), EmployeeId = f.EmployeeId, TypeCode = type.Code, FromDate = f.From.Date, ToDate = f.To.Date,
-            Part = part, Days = days, Reason = f.Reason?.Trim(), ApproverId = f.ApproverId ?? choices.FirstOrDefault()?.EmpId,
+            Part = part, FromTime = hours != null ? f.FromTime!.Value.ToTimeSpan() : null, ToTime = hours != null ? f.ToTime!.Value.ToTimeSpan() : null, Days = days, Reason = f.Reason?.Trim(), ApproverId = f.ApproverId ?? choices.FirstOrDefault()?.EmpId,
             CreatedBy = me, CreatedAt = DateTimeOffset.UtcNow,
         };
         db.LeaveRequests.Add(l);
         var name = access.Emp(f.EmployeeId)!.Name;
-        FeedService.Notify(db, l.ApproverId, me, "leave", $"{name} xin nghỉ {type.Name} {Range(l)} ({Fmt.Num(days)} ngày), chờ bạn duyệt", l.Id.ToString());
+        FeedService.Notify(db, l.ApproverId, me, "leave", $"{name} xin nghỉ {type.Name} {Range(l)} ({Amount(l)}), chờ bạn duyệt", l.Id.ToString());
         await db.SaveChangesAsync();
         notifier.Publish(new ChangeEvent("leave_requests", f.EmployeeId, null));
         notifier.Publish(new ChangeEvent("notifications", l.ApproverId, null));
@@ -107,7 +122,10 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
 
     public static string Range(LeaveRequest l) =>
         // Reference lRange.
-        l.FromDate == l.ToDate ? $"{Fmt.LongDate(l.FromDate)}{(l.Part != "full" ? " · " + PartNames[l.Part] : "")}" : $"{Fmt.Dm(l.FromDate)} – {Fmt.LongDate(l.ToDate)}";
+        l.FromDate == l.ToDate ? $"{Fmt.LongDate(l.FromDate)}{(l.Part == "hours" ? $" · {Fmt.Hm(l.FromTime)}–{Fmt.Hm(l.ToTime)}" : l.Part != "full" ? " · " + PartNames[l.Part] : "")}" : $"{Fmt.Dm(l.FromDate)} – {Fmt.LongDate(l.ToDate)}";
+
+    /// <summary>"1,5 giờ" for a Nghỉ điều chỉnh by time range, otherwise "1 ngày".</summary>
+    public static string Amount(LeaveRequest l) => l.Part == "hours" ? $"{Fmt.Num(l.Days)} giờ" : $"{Fmt.Num(l.Days)} ngày";
 
     /// <summary>Reference lCan: chosen approver, a manager of the employee, or Admin; never self.</summary>
     public bool CanDecide(LeaveRequest l) =>
@@ -181,6 +199,8 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
             if (a == null) { a = new Attendance { EmployeeId = l.EmployeeId, WorkDate = day }; db.Attendance.Add(a); }
             a.Status = l.TypeCode;
             a.LeavePart = l.Part;
+            a.LeaveFrom = l.FromTime;
+            a.LeaveTo = l.ToTime;
             a.LeaveId = l.Id;
             a.UpdatedAt = DateTimeOffset.UtcNow;
             a.UpdatedBy = access.MeEmp();
@@ -192,7 +212,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         {
             Id = Guid.NewGuid(), At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(), Kind = "leave", Ref = l.Id.ToString(),
             // Reference: "… (n ngày): lý do. Duyệt bởi X, quản lý trực tiếp."
-            Text = $"{name} nghỉ {type.Name} {Range(l)} ({Fmt.Num(l.Days)} ngày){(string.IsNullOrWhiteSpace(l.Reason) ? "" : ": " + l.Reason)}. Duyệt bởi {Who(l.DecidedBy)}{(l.DecidedAs == "Admin cao nhất" ? "" : ", " + l.DecidedAs!.ToLowerInvariant())}.",
+            Text = $"{name} nghỉ {type.Name} {Range(l)} ({Amount(l)}){(string.IsNullOrWhiteSpace(l.Reason) ? "" : ": " + l.Reason)}. Duyệt bởi {Who(l.DecidedBy)}{(l.DecidedAs == "Admin cao nhất" ? "" : ", " + l.DecidedAs!.ToLowerInvariant())}.",
         });
         FeedService.Notify(db, l.EmployeeId, access.MeEmp(), "leave_ok", $"Đơn nghỉ {type.Name} {Range(l)} đã được duyệt", l.Id.ToString());
         await db.SaveChangesAsync();
@@ -227,7 +247,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         await using var tx = await db.Database.BeginTransactionAsync();
         foreach (var a in await db.Attendance.Where(x => x.LeaveId == l.Id).ToListAsync())
         {
-            a.Status = null; a.LeavePart = null; a.LeaveId = null;
+            a.Status = null; a.LeavePart = null; a.LeaveFrom = null; a.LeaveTo = null; a.LeaveId = null;
             a.UpdatedAt = DateTimeOffset.UtcNow; a.UpdatedBy = access.MeEmp();
         }
         Decide(l, "revoked", reason.Trim());

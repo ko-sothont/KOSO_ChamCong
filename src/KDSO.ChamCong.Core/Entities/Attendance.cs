@@ -11,8 +11,10 @@ public class Attendance
     public TimeSpan? CheckOut { get; set; }
     /// <summary>Leave type code | 'L' holiday | 'V' absent | null = working.</summary>
     public string? Status { get; set; }
-    /// <summary>'full' | 'am' | 'pm' | 'half'</summary>
+    /// <summary>'full' | 'am' | 'pm' | 'half' | 'hours' (Nghỉ điều chỉnh by time range LeaveFrom–LeaveTo)</summary>
     public string? LeavePart { get; set; }
+    public TimeSpan? LeaveFrom { get; set; }
+    public TimeSpan? LeaveTo { get; set; }
     public Guid? LeaveId { get; set; }
     public string? Note { get; set; }
     /// <summary>JSON {at,by,from} when staff edits a reopened month.</summary>
@@ -79,8 +81,10 @@ public class LeaveRequest
     public string TypeCode { get; set; } = "";
     public DateTime FromDate { get; set; }
     public DateTime ToDate { get; set; }
-    /// <summary>'full' | 'am' | 'pm'</summary>
+    /// <summary>'full' | 'am' | 'pm' | 'hours' (Nghỉ điều chỉnh by time range FromTime–ToTime)</summary>
     public string Part { get; set; } = "full";
+    public TimeSpan? FromTime { get; set; }
+    public TimeSpan? ToTime { get; set; }
     public decimal Days { get; set; }
     public string? Reason { get; set; }
     /// <summary>'wait' | 'ok' | 'no' | 'revoked'</summary>

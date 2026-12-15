@@ -36,6 +36,9 @@ public sealed class DayInput
     public decimal LeaveFraction { get; set; } = 1;
     /// <summary>half: 'am' | 'pm' | 'half'.</summary>
     public string? HalfPart { get; set; }
+    /// <summary>Time range of a Nghỉ điều chỉnh when HalfPart == "hours".</summary>
+    public TimeSpan? LeaveFrom { get; set; }
+    public TimeSpan? LeaveTo { get; set; }
     public TimeSpan? In { get; set; }
     public TimeSpan? Out { get; set; }
     /// <summary>otReq present (with from/to).</summary>

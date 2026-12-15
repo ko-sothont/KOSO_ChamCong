@@ -175,7 +175,7 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
         foreach (var l in myLeaves)
         {
             var (chip, cls) = Chip(l.Status);
-            recent.Add(new RecentItem($"{(lt.TryGetValue(l.TypeCode, out var t) ? t.Name : l.TypeCode)}|{Fmt.Num(l.Days)} ngày · {LeaveService.Range(l)}", chip, cls, l.CreatedAt));
+            recent.Add(new RecentItem($"{(lt.TryGetValue(l.TypeCode, out var t) ? t.Name : l.TypeCode)}|{LeaveService.Amount(l)} · {LeaveService.Range(l)}", chip, cls, l.CreatedAt));
         }
         foreach (var r in recs.Where(r => r.Ot != null).OrderByDescending(r => r.WorkDate).Take(3))
         {

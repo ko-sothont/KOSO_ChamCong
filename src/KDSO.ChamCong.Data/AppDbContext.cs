@@ -139,7 +139,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
 
         b.Entity<Attendance>(e =>
         {
-            e.ToTable("attendance", t => t.HasCheckConstraint("ck_attendance_leave_part", "leave_part in ('full','am','pm','half')"));
+            e.ToTable("attendance", t => t.HasCheckConstraint("ck_attendance_leave_part", "leave_part in ('full','am','pm','half','hours')"));
             e.HasKey(x => new { x.EmployeeId, x.WorkDate });
             e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne<LeaveRequest>().WithMany().HasForeignKey(x => x.LeaveId).OnDelete(DeleteBehavior.NoAction);
@@ -177,7 +177,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
         {
             e.ToTable("leave_requests", t =>
             {
-                t.HasCheckConstraint("ck_leave_part", "part in ('full','am','pm')");
+                t.HasCheckConstraint("ck_leave_part", "part in ('full','am','pm','hours')");
                 t.HasCheckConstraint("ck_leave_status", "status in ('wait','ok','no','revoked')");
             });
             e.HasOne<Employee>().WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Cascade);

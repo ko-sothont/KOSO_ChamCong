@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using KDSO.ChamCong.Core.Entities;
+using KDSO.ChamCong.Core.Rules;
 using KDSO.ChamCong.Data;
 using KDSO.ChamCong.Data.Seed;
 using KDSO.ChamCong.Data.Services;
@@ -64,6 +65,40 @@ public sealed class OtSubmitTests : IAsyncLifetime
             leave.SubmitAsync(new LeaveForm { TypeCode = "P", From = day, To = day, Part = "am" }));
         Assert.Contains("Nghỉ điều chỉnh", ex.Message);
         await leave.SubmitAsync(new LeaveForm { TypeCode = "R", From = day, To = day, Part = "am", Reason = "việc riêng" });
+    }
+
+    [Fact]
+    public async Task Adjustment_leave_by_time_range_counts_those_hours()
+    {
+        LeaveService Svc(string emp)
+        {
+            var access = new AccessService(Db(), new User(emp.ToLowerInvariant() + "@t.local"), new VnClock(_time));
+            var notifier = new ChangeNotifier();
+            return new LeaveService(Db(), access, new AttendanceService(Db(), access, notifier), notifier);
+        }
+        var day = new DateTime(2026, 12, 16);
+        Assert.Equal(1.5m, await Svc("NV003").CountHoursAsync(day, new(16, 0), new(17, 30)));
+        // 11:00–14:30 crosses the 12:00–13:30 lunch: 3,5 h − 1,5 h = 2 h.
+        Assert.Equal(2m, await Svc("NV003").CountHoursAsync(day, new(11, 0), new(14, 30)));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Svc("NV003").SubmitAsync(new LeaveForm
+            { TypeCode = "R", From = day, To = day, Part = "hours", FromTime = new(18, 0), ToTime = new(19, 0), Reason = "x" }));
+
+        var id = await Svc("NV003").SubmitAsync(new LeaveForm
+            { TypeCode = "R", From = day, To = day, Part = "hours", FromTime = new(16, 0), ToTime = new(17, 30), Reason = "việc riêng" });
+        var l = Db().LeaveRequests.Single(x => x.Id == id);
+        Assert.Equal(1.5m, l.Days);
+        Assert.Contains("16:00–17:30", LeaveService.Range(l));
+        Assert.Equal("1,5 giờ", LeaveService.Amount(l));
+
+        await Svc("NV002").ApproveAsync(id);
+        var a = Db().Attendance.Single(x => x.EmployeeId == "NV003" && x.WorkDate == day);
+        Assert.Equal(new TimeSpan(16, 0, 0), a.LeaveFrom);
+        a.CheckIn = new TimeSpan(8, 0, 0); a.CheckOut = new TimeSpan(16, 0, 0);
+        var ctx = await new AttendanceService(Db(), new AccessService(Db(), new User("nv003@t.local"), new VnClock(_time)), new ChangeNotifier()).RuleContextAsync();
+        var c = AttendanceRules.Calc(AttendanceService.ToInput(a), day, ctx)!;
+        Assert.Equal(1.5m, c.Neg);
+        Assert.Equal(1m, c.Cong + c.Lv); // worked part + adjusted part make a full paid day
+        Assert.Equal(0.8125m, c.Cong); // 6,5 of 8 h worked in full
     }
 
     [Fact]

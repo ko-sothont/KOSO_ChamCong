@@ -41,6 +41,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("time")
                         .HasColumnName("check_out");
 
+                    b.Property<TimeSpan?>("LeaveFrom")
+                        .HasColumnType("time")
+                        .HasColumnName("leave_from");
+
                     b.Property<Guid?>("LeaveId")
                         .HasColumnType("uniqueidentifier")
                         .HasColumnName("leave_id");
@@ -49,6 +53,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("nvarchar(20)")
                         .HasColumnName("leave_part");
+
+                    b.Property<TimeSpan?>("LeaveTo")
+                        .HasColumnType("time")
+                        .HasColumnName("leave_to");
 
                     b.Property<string>("Note")
                         .HasColumnType("nvarchar(max)")
@@ -82,7 +90,7 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.ToTable("attendance", null, t =>
                         {
-                            t.HasCheckConstraint("ck_attendance_leave_part", "leave_part in ('full','am','pm','half')");
+                            t.HasCheckConstraint("ck_attendance_leave_part", "leave_part in ('full','am','pm','half','hours')");
                         });
                 });
 
@@ -647,6 +655,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("from_date");
 
+                    b.Property<TimeSpan?>("FromTime")
+                        .HasColumnType("time")
+                        .HasColumnName("from_time");
+
                     b.Property<string>("Part")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -667,6 +679,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("date")
                         .HasColumnName("to_date");
 
+                    b.Property<TimeSpan?>("ToTime")
+                        .HasColumnType("time")
+                        .HasColumnName("to_time");
+
                     b.Property<string>("TypeCode")
                         .IsRequired()
                         .HasMaxLength(10)
@@ -683,7 +699,7 @@ namespace KDSO.ChamCong.Data.Migrations
 
                     b.ToTable("leave_requests", null, t =>
                         {
-                            t.HasCheckConstraint("ck_leave_part", "part in ('full','am','pm')");
+                            t.HasCheckConstraint("ck_leave_part", "part in ('full','am','pm','hours')");
 
                             t.HasCheckConstraint("ck_leave_status", "status in ('wait','ok','no','revoked')");
                         });
