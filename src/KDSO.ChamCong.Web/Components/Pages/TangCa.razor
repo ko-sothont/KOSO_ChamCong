@@ -96,7 +96,7 @@
             <span class="chip wait">Tạm tính</span> <text>Số liệu đang cập nhật. Sau ngày @Fmt.Dm(_closeDayOf) hệ thống chốt theo bảng công nhân viên đã gửi để tính lương.</text>
         }
     </p>
-    <div class="scroll"><table class="pay">
+    <div class="scroll"><table class="pay sum">
         <thead><tr><th>Nhân viên</th><th>Công làm</th><th>Hưởng lương</th><th>Giờ công</th><th>OT đã duyệt</th><th>OT chờ duyệt</th><th>Giờ âm</th><th title="OT đã duyệt − giờ âm">OT được tính</th><th>Quy đổi OT</th>@if (CL != null && adm) { <th></th> }</tr></thead>
         <tbody>
             @foreach (var row in _grid?.Rows ?? [])
