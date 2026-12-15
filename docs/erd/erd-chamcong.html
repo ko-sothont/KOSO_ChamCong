@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<title>ERD chấm công sau khi đổi theo module cũ</title>
+<style>
+  body{font-family:system-ui,Segoe UI,Arial,sans-serif;margin:0;padding:24px 32px;background:#f6f7f9;color:#1d2329}
+  h1{font-size:22px;margin:0 0 4px}
+  h2{font-size:17px;margin:28px 0 6px}
+  p{margin:4px 0 10px;max-width:980px;line-height:1.5}
+  .card{background:#fff;border:1px solid #dde2e8;border-radius:12px;padding:16px;overflow:auto}
+  .lg{display:flex;gap:18px;flex-wrap:wrap;font-size:13.5px;margin:6px 0 12px}
+  .lg span{display:inline-flex;align-items:center;gap:6px}
+  .lg i{width:14px;height:14px;border-radius:3px;display:inline-block}
+  code{background:#eef1f5;padding:1px 5px;border-radius:4px}
+</style>
+</head>
+<body>
+<h1>ERD chấm công sau khi đổi theo module cũ</h1>
+<p>Bản xem trước, chưa sửa database. Bảng chung giữ đúng tên bảng, tên cột như ERD module cũ (bỏ <code>project_groups</code> theo yêu cầu). Thông tin riêng của chấm công nằm ở bảng phụ. Mọi bảng chấm công trỏ vào <code>users.id</code> và <code>projects.id</code> kiểu số.</p>
+<div class="lg">
+  <span><i style="background:#7c5cd6"></i>Bảng chung, giống ERD module cũ</span>
+  <span><i style="background:#2f9e6e"></i>Bảng phụ của chấm công (gắn 1–1)</span>
+  <span><i style="background:#d9822b"></i>Bảng nghiệp vụ chấm công</span>
+</div>
+
+<h2>1. Người dùng và dự án</h2>
+<p>Khi ghép: bỏ 5 bảng chung của chấm công, trỏ sang bảng của module cũ (nối id theo email và mã dự án). Bảng phụ và bảng chấm công giữ nguyên.</p>
+<div class="card"><pre class="mermaid">
+erDiagram
+  users {
+    int id PK
+    int admin
+    int first_login
+    nvarchar firstname
+    int force_password_change
+    datetimeoffset last_login_on
+    nvarchar lastname
+    nvarchar login
+    nvarchar login_normalized UK
+    nvarchar mail
+    nvarchar mail_normalized UK
+    nvarchar security_stamp
+    int status "1 đang dùng, 3 khoá"
+    nvarchar type "User"
+    nvarchar hashed_password "trống đến lúc ghép"
+    nvarchar salt
+    nvarchar password_type
+    datetimeoffset password_set_at
+  }
+  group_users {
+    int id PK
+    int group_id FK
+    int user_id FK
+  }
+  projects {
+    int id PK
+    int project_group_id "trống, chưa khoá ngoại"
+    int active
+    datetimeoffset created_at
+    nvarchar description
+    nvarchar identifier UK "DA001"
+    nvarchar name
+    nvarchar enabled_modules "JSON"
+    nvarchar enabled_types "JSON"
+    int parent_id FK
+    int public
+    nvarchar settings
+    int status_code
+    nvarchar status_explanation
+    int templated
+    datetimeoffset updated_at
+    nvarchar workspace_type
+    int wp_sequence_counter
+    date start_date
+    date end_date
+    int manager_id FK "PM đầu tiên"
+    nvarchar progress_mode
+    int done_ratio
+    datetimeoffset done_ratio_updated_at
+    int rfi_sequence_counter
+  }
+  members {
+    int id PK
+    datetimeoffset created_at
+    int entity_id
+    nvarchar entity_type
+    int project_id FK
+    datetimeoffset updated_at
+    int user_id FK
+    int role_id FK
+    int inherited_from
+  }
+  roles {
+    int id PK
+    int builtin
+    datetimeoffset created_at
+    nvarchar name UK "Quản lý dự án"
+    nvarchar permissions "JSON"
+    int position
+    nvarchar type
+    datetimeoffset updated_at
+  }
+  employee_profiles {
+    int user_id PK,FK
+    nvarchar code UK "NV001"
+    nvarchar phone
+    date dob
+    nvarchar dept
+    nvarchar job_title
+    int manager_user_id FK "quản lý trực tiếp"
+    int is_gm
+    int is_pm
+    nvarchar default_work "p:DA001"
+    date join_date
+    nvarchar contract_type
+    date contract_signed
+    date contract_end
+    int sort
+  }
+  project_profiles {
+    int project_id PK,FK
+    nvarchar client "tên khách hàng (chữ)"
+    decimal budget "ngân sách giờ"
+    nvarchar status "active, hold, done"
+  }
+  AspNetUsers {
+    uniqueidentifier Id PK
+    int user_id FK "tài khoản đăng nhập"
+  }
+  classDef shared fill:#efeafc,stroke:#7c5cd6
+  classDef prof fill:#e6f6ee,stroke:#2f9e6e
+  class users,group_users,projects,members,roles shared
+  class employee_profiles,project_profiles,AspNetUsers prof
+  users ||--o{ group_users : "user_id"
+  users ||--o{ group_users : "group_id"
+  users ||--o| employee_profiles : "hồ sơ"
+  users ||--o{ employee_profiles : "quản lý trực tiếp"
+  users ||--o| AspNetUsers : "đăng nhập"
+  users ||--o{ projects : "manager_id"
+  projects ||--o{ projects : "parent_id"
+  projects ||--o| project_profiles : "hồ sơ"
+  projects ||--o{ members : "project_id"
+  users ||--o{ members : "user_id"
+  roles ||--o{ members : "role_id"
+</pre></div>
+
+<h2>2. Bảng chấm công trỏ vào người dùng và dự án</h2>
+<p>Chỉ vẽ khoá và cột trỏ sang <code>users</code> / <code>projects</code>. Cột <code>employee_id</code> đổi tên thành <code>user_id</code>; các cột người làm (<code>by_emp</code>, <code>approver_id</code>, <code>decided_by</code>…) thành <code>int</code> trỏ <code>users.id</code>. Bảng <code>project_managers</code> bỏ, thay bằng <code>members</code>.</p>
+<div class="card"><pre class="mermaid">
+erDiagram
+  users { int id PK }
+  projects { int id PK }
+  attendance {
+    int user_id PK,FK
+    date work_date PK
+    int updated_by FK
+  }
+  attendance_adjustments {
+    uniqueidentifier id PK
+    int user_id FK
+    int by_emp FK
+  }
+  time_allocations {
+    uniqueidentifier id PK
+    int user_id FK
+    int project_id FK
+  }
+  ot_requests {
+    uniqueidentifier id PK
+    int user_id FK
+    int project_id FK
+    int approver_id FK
+    int decided_by FK
+  }
+  leave_requests {
+    uniqueidentifier id PK
+    int user_id FK
+    int approver_id FK
+    int created_by FK
+    int decided_by FK
+  }
+  employee_pauses {
+    uniqueidentifier id PK
+    int user_id FK
+    int created_by FK
+  }
+  employee_exits {
+    int user_id PK,FK
+    int created_by FK
+  }
+  employee_history {
+    uniqueidentifier id PK
+    int user_id FK
+    int by_emp FK
+    nvarchar changes "JSON, lưu mã NV, không lưu id"
+  }
+  tasks {
+    nvarchar id PK
+    int project_id FK
+  }
+  task_assignees {
+    nvarchar task_id PK,FK
+    int user_id PK,FK
+  }
+  month_submissions {
+    int user_id PK,FK
+    nvarchar ym PK
+  }
+  month_closes {
+    nvarchar ym PK
+    int closed_by FK
+  }
+  month_close_rows {
+    nvarchar ym PK
+    int user_id PK,FK
+  }
+  month_close_history {
+    uniqueidentifier id PK
+    int user_id FK
+    int by_emp FK
+  }
+  month_reopens {
+    uniqueidentifier id PK
+    int user_id FK
+    int by_emp FK
+  }
+  notifications {
+    uniqueidentifier id PK
+    int to_emp FK
+    int by_emp FK
+  }
+  group_feed {
+    uniqueidentifier id PK
+    int by_emp FK
+  }
+  ot_feed {
+    uniqueidentifier id PK
+    int by_emp FK
+  }
+  data_edits {
+    uniqueidentifier id PK
+    int by_emp FK
+  }
+  classDef shared fill:#efeafc,stroke:#7c5cd6
+  classDef cc fill:#fdf0e3,stroke:#d9822b
+  class users,projects shared
+  class attendance,attendance_adjustments,time_allocations,ot_requests,leave_requests,employee_pauses,employee_exits,employee_history,tasks,task_assignees,month_submissions,month_closes,month_close_rows,month_close_history,month_reopens,notifications,group_feed,ot_feed,data_edits cc
+  users ||--o{ attendance : ""
+  users ||--o{ attendance_adjustments : ""
+  users ||--o{ time_allocations : ""
+  projects ||--o{ time_allocations : ""
+  users ||--o{ ot_requests : ""
+  projects ||--o{ ot_requests : ""
+  users ||--o{ leave_requests : ""
+  users ||--o{ employee_pauses : ""
+  users ||--o| employee_exits : ""
+  users ||--o{ employee_history : ""
+  projects ||--o{ tasks : ""
+  tasks ||--o{ task_assignees : ""
+  users ||--o{ task_assignees : ""
+  users ||--o{ month_submissions : ""
+  users ||--o{ month_close_rows : ""
+  month_closes ||--o{ month_close_rows : ""
+  users ||--o{ month_close_history : ""
+  users ||--o{ month_reopens : ""
+  users ||--o{ notifications : ""
+  users ||--o{ group_feed : ""
+  users ||--o{ ot_feed : ""
+  users ||--o{ data_edits : ""
+</pre></div>
+
+<h2>3. Bảng chấm công không đổi</h2>
+<p><code>company_settings</code>, <code>leave_types</code>, <code>owners</code> (email chủ hệ thống) không trỏ tới người dùng hay dự án nên giữ nguyên.</p>
+
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad: true, theme: "base", er: { useMaxWidth: true },
+    themeVariables: { primaryColor: "#f3effc", primaryBorderColor: "#7c5cd6", lineColor: "#6b7785", fontSize: "13px" } });
+</script>
+</body>
+</html>
