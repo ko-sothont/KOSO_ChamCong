@@ -66,6 +66,7 @@ Tên bảng, tên cột, khoá giữ đúng như ảnh. Kiểu trên SQL Server 
 | Email | `users.mail`, `users.login` (đăng nhập bằng email như hiện tại), bản viết hoa vào `*_normalized` |
 | Admin | `users.admin` = 1 |
 | Còn làm / nghỉ việc | `users.status` = 1 (đang dùng) / 3 (khoá); tạm nghỉ vẫn ở `employee_pauses` |
+| Nghỉ việc (bảng `employee_exits`) | **Bỏ bảng** (anh quyết). Ngày làm cuối, hình thức, lý do nằm ở `employee_profiles.left_on`, `left_kind`, `left_reason`; ai ghi và lúc nào vẫn có trong `employee_history` |
 | `users.type` | `'User'` |
 | Điện thoại, ngày sinh, phòng ban, chức danh, quản lý trực tiếp, GM, PM, việc mặc định, ngày vào, hợp đồng, thứ tự | `employee_profiles` (khoá chính `user_id` → users) |
 | Mật khẩu | Giữ ở bảng đăng nhập hiện tại (ASP.NET Identity), gắn với `users.id`. `hashed_password`, `salt` để trống đến lúc ghép |
