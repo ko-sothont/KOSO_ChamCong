@@ -41,7 +41,9 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     }
 
     /// <summary>Reference lApList (no database access; access must be loaded).</summary>
-    private List<Choice> Choices(int empId)
+    private List<Choice> Choices(int empId) => Choices(access, empId);
+
+    internal static List<Choice> Choices(AccessService access, int empId)
     {
         var list = new List<Choice>();
         var chain = access.ChainUp(empId).Where(x => !access.IsGm(x)).ToList();

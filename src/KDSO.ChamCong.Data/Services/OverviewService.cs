@@ -298,10 +298,9 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
         if (w.Count > 0)
             list.Add(new TodoItem($"{w.Count} lượt OT đang chờ bạn duyệt{(wl > 0 ? $", {wl} lượt sắp đóng duyệt" : "")}.", "",
                 "Mở mục Tăng ca & nghỉ để duyệt", "/tang-ca"));
-        // DECISIONS 37: đơn đi trễ waiting for an Admin (not the admin's own).
-        if (admin)
+        // DECISIONS 37/40: đơn đi trễ waiting for me: every one for an Admin, the ones naming me for a manager.
         {
-            var lateWait = await db.Attendance.AsNoTracking().CountAsync(a => a.LateStatus == "wait" && a.EmployeeId != id);
+            var lateWait = await db.Attendance.AsNoTracking().CountAsync(a => a.LateStatus == "wait" && a.EmployeeId != id && (admin || a.LateApproverId == id));
             if (lateWait > 0)
                 list.Add(new TodoItem($"{lateWait} đơn đi trễ đang chờ bạn duyệt.", "", "Mở để duyệt", "/#duyet-di-tre"));
         }

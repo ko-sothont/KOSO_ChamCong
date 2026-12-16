@@ -16,6 +16,8 @@ public class Attendance
     public string? LateStatus { get; set; }
     public string? LateReason { get; set; }
     public DateTimeOffset? LateRequestedAt { get; set; }
+    /// <summary>DECISIONS 40: optional chosen approver (a manager); Admins always get the request too.</summary>
+    public int? LateApproverId { get; set; }
     public int? LateDecidedBy { get; set; }
     public DateTimeOffset? LateDecidedAt { get; set; }
     /// <summary>Leave type code | 'L' holiday | 'V' absent | null = working.</summary>

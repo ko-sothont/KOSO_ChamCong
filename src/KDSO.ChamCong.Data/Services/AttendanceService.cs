@@ -139,13 +139,27 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         return late > ctx.Settings.GraceMin ? late : 0;
     }
 
-    /// <summary>The employee files đơn đi trễ for today's check-in, when more than the make-up limit (30') late.</summary>
-    public async Task SubmitLateAsync(string reason)
+    /// <summary>DECISIONS 40: managers the employee may pick as approver (direct manager, upper managers, general
+    /// managers). Admins are left out: they always get the request.</summary>
+    public async Task<IReadOnlyList<Choice>> LateApproverChoicesAsync()
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        return access.MeEmp() is { } me ? LateChoices(me) : [];
+    }
+
+    private List<Choice> LateChoices(int empId) => LeaveService.Choices(access, empId).Where(c => c.As != "Admin").ToList();
+
+    /// <summary>The employee files đơn đi trễ for today's check-in, when more than the make-up limit (30') late.
+    /// Admins always get it; approverId (optional) is one of LateApproverChoicesAsync and gets it too.</summary>
+    public async Task SubmitLateAsync(string reason, int? approverId = null)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
         var me = access.MeEmp() ?? throw new UnauthorizedAccessException("Bạn chưa được liên kết với nhân viên nào");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do đi trễ");
+        if (approverId != null && LateChoices(me).All(c => c.EmpId != approverId))
+            throw new InvalidOperationException("Người duyệt không hợp lệ");
         var today = access.Clock.Today;
         var ctx = await RuleContextAsync();
         var late = await TodayLateAsync();
@@ -154,56 +168,76 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         var r = await db.Attendance.FirstAsync(a => a.EmployeeId == me && a.WorkDate == today);
         if (r.LateStatus is "ok") throw new InvalidOperationException("Đơn đi trễ hôm nay đã được duyệt");
         r.LateStatus = "wait"; r.LateReason = reason.Trim(); r.LateRequestedAt = DateTimeOffset.UtcNow;
+        r.LateApproverId = approverId;
         r.LateDecidedBy = null; r.LateDecidedAt = null;
         var text = $"{access.Emp(me)!.Name} gửi đơn đi trễ {Fmt.Dmy(today)}: vào ca {Fmt.Hm(r.CheckIn)}, muộn {late} phút · {reason.Trim()}";
         var refKey = access.CodeOf(me) + "|" + today.ToString("yyyy-MM-dd");
-        foreach (var a in access.Employees.Values.Where(e => e.IsAdmin && e.Id != me && !access.IsLeft(e.Id)))
-            FeedService.Notify(db, a.Id, me, "late", text + ", chờ Admin duyệt", refKey);
+        var to = access.Employees.Values.Where(e => e.IsAdmin && e.Id != me && !access.IsLeft(e.Id)).Select(e => e.Id).ToList();
+        if (approverId is { } ap && !to.Contains(ap)) to.Add(ap);
+        foreach (var id in to) FeedService.Notify(db, id, me, "late", text + LateNoteSuffix, refKey);
         await db.SaveChangesAsync();
         notifier.Publish(new ChangeEvent("attendance", me, today));
         notifier.Publish(new ChangeEvent("notifications", null, null));
     }
 
-    public sealed record LateItem(int EmpId, string Name, DateTime Day, TimeSpan? In, int LateMin, string Reason, DateTimeOffset? At);
+    /// <summary>End of the "please approve" notification; the bell links these to the approval table.</summary>
+    public const string LateNoteSuffix = ", chờ bạn duyệt";
 
-    /// <summary>Đơn đi trễ waiting for approval (Admin only; an admin does not see their own).</summary>
+    public sealed record LateItem(int EmpId, string Name, DateTime Day, TimeSpan? In, int LateMin, string Reason, DateTimeOffset? At, int? ApproverId = null);
+
+    /// <summary>Who may decide: any Admin, or the chosen approver; never the employee themself.</summary>
+    private bool CanDecideLate(Attendance a, int? me) =>
+        a.EmployeeId != me && (access.IsAdmin() || (me != null && a.LateApproverId == me));
+
+    /// <summary>Đơn đi trễ waiting for me: all of them for an Admin, the ones naming me otherwise.</summary>
     public async Task<IReadOnlyList<LateItem>> PendingLateAsync()
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
-        if (!access.IsAdmin()) return [];
         var me = access.MeEmp();
+        if (!access.IsAdmin() && me == null) return [];
+        var admin = access.IsAdmin();
         var ctx = await RuleContextAsync();
-        var rows = await db.Attendance.AsNoTracking().Where(a => a.LateStatus == "wait" && a.EmployeeId != me)
+        var rows = await db.Attendance.AsNoTracking()
+            .Where(a => a.LateStatus == "wait" && a.EmployeeId != me && (admin || a.LateApproverId == me))
             .OrderBy(a => a.WorkDate).ThenBy(a => a.LateRequestedAt).ToListAsync();
         return rows.Select(a => new LateItem(a.EmployeeId, access.Emp(a.EmployeeId)?.Name ?? "", a.WorkDate, a.CheckIn,
             AttendanceRules.Shift(a.WorkDate, ctx) is { } sh && a.CheckIn is { } i ? Math.Max(0, (int)i.TotalMinutes - sh.Start) : 0,
-            a.LateReason ?? "", a.LateRequestedAt)).ToList();
+            a.LateReason ?? "", a.LateRequestedAt, a.LateApproverId)).ToList();
     }
 
-    /// <summary>Admin approves (the day counts as on time) or rejects (late counted as usual). Notifies the employee.</summary>
+    /// <summary>Admin or the chosen approver approves (the day counts as on time) or rejects (late counted as usual).
+    /// The first decision settles it. Notifies the employee, and the other side that it no longer needs them.</summary>
     public async Task DecideLateAsync(int empId, DateTime day, bool ok)
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
         var me = access.MeEmp();
-        access.Demand(access.IsAdmin(), "Chỉ Admin mới duyệt đơn đi trễ");
         access.Demand(empId != me, "Không tự duyệt đơn đi trễ của chính mình");
         var r = await db.Attendance.FirstOrDefaultAsync(a => a.EmployeeId == empId && a.WorkDate == day.Date)
                 ?? throw new InvalidOperationException("Không tìm thấy ngày công");
-        if (r.LateStatus != "wait") throw new InvalidOperationException("Đơn đi trễ này đã được xử lý");
+        if (r.LateStatus is "ok" or "no")
+            throw new InvalidOperationException($"Đơn đi trễ này đã được {access.Emp(r.LateDecidedBy)?.Name ?? "người khác"} xử lý");
+        access.Demand(r.LateStatus == "wait" && CanDecideLate(r, me), "Bạn không duyệt được đơn đi trễ này");
         var ym = Fmt.Ym(day);
         if (await db.MonthCloses.AnyAsync(c => c.Ym == ym))
             throw new InvalidOperationException("Tháng này đã chốt công, không duyệt được nữa");
         r.LateStatus = ok ? "ok" : "no";
         r.LateDecidedBy = me; r.LateDecidedAt = DateTimeOffset.UtcNow;
         r.UpdatedAt = DateTimeOffset.UtcNow; r.UpdatedBy = me;
+        var who = access.Emp(me)?.Name ?? "Admin";
+        var refKey = access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd");
         FeedService.Notify(db, empId, me, "late",
-            $"{access.Emp(me)?.Name ?? "Admin"} đã {(ok ? "duyệt" : "từ chối")} đơn đi trễ ngày {Fmt.Dmy(day)}{(ok ? ": ngày này tính như đến đúng giờ" : ": vẫn tính đi muộn")}",
-            access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"));
+            $"{who} đã {(ok ? "duyệt" : "từ chối")} đơn đi trễ ngày {Fmt.Dmy(day)}{(ok ? ": ngày này tính như đến đúng giờ" : ": vẫn tính đi muộn")}", refKey);
+        // The others who got the request: it is settled, nothing left for them to do.
+        var others = access.Employees.Values.Where(e => e.IsAdmin && !access.IsLeft(e.Id)).Select(e => e.Id).ToList();
+        if (r.LateApproverId is { } ap && !others.Contains(ap)) others.Add(ap);
+        foreach (var id in others.Where(x => x != me && x != empId))
+            FeedService.Notify(db, id, me, "late",
+                $"{who} đã {(ok ? "duyệt" : "từ chối")} đơn đi trễ ngày {Fmt.Dmy(day)} của {access.Emp(empId)?.Name}, bạn không cần duyệt nữa", refKey);
         await db.SaveChangesAsync();
         notifier.Publish(new ChangeEvent("attendance", empId, day.Date));
-        notifier.Publish(new ChangeEvent("notifications", empId, null));
+        notifier.Publish(new ChangeEvent("notifications", null, null));
     }
 
     private static void Validate(TimeSpan? @in, TimeSpan? @out)
@@ -371,7 +405,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
                                 + (rec.LeavePart is "am" or "pm" or "half" ? " (nửa ngày)" : ""));
                     if (rec.CheckIn != null) tip.Add($"{Fmt.Hm(rec.CheckIn)}{(rec.CheckOut != null ? "–" + Fmt.Hm(rec.CheckOut) : "")}");
                     if (c?.NoOut == true && c.Mins == 0) tip.Add("Quên chấm ra: chưa tính giờ, công. Sửa giờ ra để được tính.");
-                    if (rec.LateStatus != null) tip.Add($"Đơn đi trễ{(string.IsNullOrEmpty(rec.LateReason) ? "" : " (" + rec.LateReason + ")")}: {(rec.LateStatus == "ok" ? "đã duyệt, tính như đến đúng giờ" : rec.LateStatus == "no" ? "bị từ chối" : "chờ Admin duyệt")}");
+                    if (rec.LateStatus != null) tip.Add($"Đơn đi trễ{(string.IsNullOrEmpty(rec.LateReason) ? "" : " (" + rec.LateReason + ")")}: {(rec.LateStatus == "ok" ? $"{access.Emp(rec.LateDecidedBy)?.Name ?? "Admin"} đã duyệt, tính như đến đúng giờ" : rec.LateStatus == "no" ? $"{access.Emp(rec.LateDecidedBy)?.Name ?? "Admin"} từ chối" : "chờ " + (access.Emp(rec.LateApproverId) is { } lap ? lap.Name + " hoặc Admin" : "Admin") + " duyệt")}");
                     if (rec.OtIn != null) tip.Add($"Chấm tăng ca {Fmt.Hm(rec.OtIn)}–{(rec.OtOut != null ? Fmt.Hm(rec.OtOut) : "chưa ra")}");
                     if (MonthCloseService.ParseStaffEdit(rec.StaffEdit) is { } se)
                         tip.Add($"Nhân viên sửa khi được mở lại ({se.Ft}), trước đó: {se.From} — chờ Admin kiểm tra");

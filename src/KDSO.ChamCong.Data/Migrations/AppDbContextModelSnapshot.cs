@@ -40,6 +40,10 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("time")
                         .HasColumnName("check_out");
 
+                    b.Property<int?>("LateApproverId")
+                        .HasColumnType("int")
+                        .HasColumnName("late_approver_id");
+
                     b.Property<DateTimeOffset?>("LateDecidedAt")
                         .HasColumnType("datetimeoffset")
                         .HasColumnName("late_decided_at");
