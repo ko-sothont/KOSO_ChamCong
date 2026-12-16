@@ -237,4 +237,46 @@ public sealed class OtSubmitTests : IAsyncLifetime
         await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV002").DecideAsync(E("NV003"), Yesterday, true, null));
         Assert.Contains(E("NV002"), await OtNotesTo("không cần duyệt nữa"));
     }
+
+    // ===== DECISIONS 42: besides Admin and the chosen approver, the employee's managers and the project's PM decide. =====
+
+    private async Task AddPmProject()
+    {
+        await using var db = Db();
+        db.Employees.AddRange(
+            new Employee { Id = E("NV004"), Code = "NV004", Name = "PM dự án", Email = "nv004@t.local", Sort = 4, JoinDate = new DateTime(2025, 1, 1) },
+            new Employee { Id = E("NV005"), Code = "NV005", Name = "Nhân viên khác", Email = "nv005@t.local", Sort = 5, JoinDate = new DateTime(2025, 1, 1) });
+        await db.SaveWithIdsAsync("users");
+        db.Projects.Add(new Project { Id = E("DA001"), Code = "DA001", Name = "Một", Members = [new Member { ProjectId = E("DA001"), UserId = E("NV004"), RoleId = AppRoles.ProjectManager }] });
+        await db.SaveWithIdsAsync("projects");
+    }
+
+    [Fact]
+    public async Task Project_pm_can_decide_without_being_chosen()
+    {
+        await AddPmProject();
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), E("DA001"), null, "Kịp tiến độ dự án");
+        var row = Assert.Single(await As("NV004").ListAsync("2026-12"));
+        Assert.True(row.CanDecide);
+        await As("NV004").DecideAsync(E("NV003"), Yesterday, true, null);
+        await using var db = Db();
+        Assert.Equal("ok", (await db.OtRequests.SingleAsync(x => x.EmployeeId == E("NV003"))).Status);
+    }
+
+    [Fact]
+    public async Task Manager_can_decide_without_being_chosen()
+    {
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
+        Assert.True((await As("NV002").ListAsync("2026-12")).Single().CanDecide);
+        await As("NV002").DecideAsync(E("NV003"), Yesterday, true, null);
+    }
+
+    [Fact]
+    public async Task Pm_of_another_project_or_other_staff_cannot_decide()
+    {
+        await AddPmProject();
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => As("NV004").DecideAsync(E("NV003"), Yesterday, true, null));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => As("NV005").DecideAsync(E("NV003"), Yesterday, true, null));
+    }
 }

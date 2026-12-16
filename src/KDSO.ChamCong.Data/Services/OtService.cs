@@ -114,10 +114,23 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         return to.Where(x => x != empId).ToList();
     }
 
-    /// <summary>Only while waiting: the first decision settles it (DECISIONS 41).</summary>
+    private HashSet<int> _myPmProjects = [];
+
+    /// <summary>Projects where the signed-in user is PM (Người nắm chính); call before CanDecide.</summary>
+    public async Task LoadDeciderScopeAsync()
+    {
+        await access.LoadAsync();
+        var me = access.MeEmp();
+        _myPmProjects = me == null ? [] : (await db.Members.AsNoTracking()
+            .Where(m => m.UserId == me && m.RoleId == AppRoles.ProjectManager).Select(m => m.ProjectId).ToListAsync()).ToHashSet();
+    }
+
+    /// <summary>Only while waiting: the first decision settles it (DECISIONS 41). Who: Admin, the chosen approver,
+    /// the employee's managers, the PM of the request's project (DECISIONS 42).</summary>
     public bool CanDecide(OtRequest o) =>
         o.EmployeeId != access.MeEmp() && o.Status == "wait" &&
-        (access.IsAdmin() || o.ApproverId == access.MeEmp() || access.Manages(o.EmployeeId));
+        (access.IsAdmin() || o.ApproverId == access.MeEmp() || access.Manages(o.EmployeeId)
+         || (o.ProjectId is { } p && _myPmProjects.Contains(p)));
 
     public async Task DecideAsync(int empId, DateTime day, bool approve, string? reason)
     {
@@ -126,6 +139,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var a = await db.Attendance.Include(x => x.Ot).FirstOrDefaultAsync(x => x.EmployeeId == empId && x.WorkDate == day.Date)
                 ?? throw new InvalidOperationException("Không tìm thấy đơn OT");
         var o = a.Ot ?? throw new InvalidOperationException("Không tìm thấy đơn OT");
+        await LoadDeciderScopeAsync();
         if (o.Status is "ok" or "no")
             throw new InvalidOperationException($"Đơn OT này đã được {access.Emp(o.DecidedBy)?.Name ?? "người khác"} xử lý");
         access.Demand(CanDecide(o), "Bạn không duyệt được đơn OT này");
@@ -158,9 +172,11 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var first = DateTime.Parse(ym + "-01");
         var last = first.AddMonths(1).AddDays(-1);
         var me = access.MeEmp();
+        await LoadDeciderScopeAsync();
         var recs = await db.Attendance.AsNoTracking().Include(a => a.Ot)
             .Where(a => a.Ot != null && a.WorkDate >= first && a.WorkDate <= last).ToListAsync();
-        return recs.Where(a => access.CanViewEmp(a.EmployeeId) || a.Ot!.ApproverId == me)
+        return recs.Where(a => access.CanViewEmp(a.EmployeeId) || a.Ot!.ApproverId == me || CanDecide(a.Ot!)
+                               || (a.Ot!.ProjectId is { } pp && _myPmProjects.Contains(pp)))
             .Select(a =>
             {
                 var input = AttendanceService.ToInput(a);

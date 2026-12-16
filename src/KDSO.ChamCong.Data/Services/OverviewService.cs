@@ -283,6 +283,7 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
 
         // OT waiting for my approval (waitForMe) and approvals about to close.
         var otWait = await db.Attendance.AsNoTracking().Include(a => a.Ot).Where(a => a.Ot != null && a.Ot.Status == "wait").ToListAsync();
+        await ots.LoadDeciderScopeAsync();
         bool ApprLate(Attendance a) => a.Ot != null && AttendanceRules.OtInfo(AttendanceService.ToInput(a), ctx).Status == "wait"
                                        && (ApprDl(a.WorkDate) - today).TotalDays <= 1;
         var w = otWait.Where(a =>
