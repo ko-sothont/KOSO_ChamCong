@@ -35,8 +35,16 @@ public class ParityTests
 
         var grid = await att.GetMonthAsync("2026-12");
         var diffs = new List<string>();
+        // Intended differences from the reference, each with its DECISIONS row.
+        var changed = new Dictionary<string, string>
+        {
+            // DECISIONS 39: forgotten check-out no longer hides the 53 late minutes (08:53 in, no out).
+            ["NV009 2026-12-09 ô"] = "7,5",
+            ["NV009 Giờ công"] = "24,5",
+        };
         void Eq(string what, object? exp, object? act)
         {
+            if (changed.TryGetValue(what, out var now)) exp = now;
             if (!Equals(exp?.ToString(), act?.ToString())) diffs.Add($"{what}: reference «{exp}» ≠ app «{act}»");
         }
 

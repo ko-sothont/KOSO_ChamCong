@@ -138,6 +138,14 @@ public static class AttendanceRules
         int ReqOt(int lo, int? hi) => R30(ReqRaw(lo, hi) + segOt);
         if (oi != null && Tm(r.OtOut) is { } oc) o.OtSeg = Math.Max(0, oc - oi.Value);
 
+        // DECISIONS 39: a working day left without check-out counts as if checked out at shift end, so late minutes
+        // are deducted like any day (the reference gave the full shift). Leave days keep the reference rule below.
+        var noOut = false;
+        if (b == null && sh != null && ds < ctx.Today && st == "")
+        {
+            noOut = true;
+            b = sh.End;
+        }
         if (b == null)
         {
             if (sh != null && ds < ctx.Today)
@@ -180,8 +188,10 @@ public static class AttendanceRules
         o.LateRaw = o.Late;
         o.Mk = mk;
         o.Late -= mk;
-        var ot = ReqOt(oe, b);
-        var mainOt = R30(ReqRaw(oe, b)); // OT inside the main pair; the OT pair is outside mins
+        // No check-out: the OT of the request counts from shift end (reference noOut), outside the day's minutes.
+        var ot = noOut ? (q ? ReqOt(sh.End, qt) : 0) : ReqOt(oe, b);
+        var mainOt = noOut ? 0 : R30(ReqRaw(oe, b)); // OT inside the main pair; the OT pair is outside mins
+        o.NoOut = noOut;
         o.Ot = ot;
         o.OtSegOt = ot - mainOt;
         o.Otn = 0;

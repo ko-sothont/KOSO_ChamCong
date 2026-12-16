@@ -165,6 +165,38 @@ public class CalcTests
         Assert.Equal(480, c.Mins); Assert.True(c.NoOut);
     }
 
+    // DECISIONS 39: a forgotten check-out still counts to shift end, but late minutes are deducted like any day.
+    [Fact]
+    public void NoOut_late_arrival_loses_the_late_minutes()
+    {
+        var c = AttendanceRules.Calc(new DayInput { In = T("11:47") }, D("2026-12-02"), Ctx())!;
+        Assert.True(c.NoOut);
+        Assert.Equal(227, c.Late);
+        Assert.Equal(240, c.Mins);   // 11:47–17:30 minus lunch 12:00–13:30 = 253 → rounded down to 30'
+        Assert.Equal(0.5m, c.Cong);
+        Assert.Equal("½", c.Sym);
+    }
+
+    [Fact]
+    public void NoOut_with_approved_late_request_counts_full()
+    {
+        var c = AttendanceRules.Calc(new DayInput { In = T("11:47"), LateStatus = "ok" }, D("2026-12-02"), Ctx())!;
+        Assert.True(c.NoOut);
+        Assert.Equal(0, c.Late);
+        Assert.Equal(480, c.Mins);
+        Assert.Equal(1, c.Cong);
+    }
+
+    [Fact]
+    public void NoOut_keeps_ot_of_the_request()
+    {
+        var r = new DayInput { In = T("08:00"), OtFrom = T("17:30"), OtTo = T("19:30"), OtRequestDate = D("2026-12-02") };
+        var c = AttendanceRules.Calc(r, D("2026-12-02"), Ctx())!;
+        Assert.True(c.NoOut);
+        Assert.Equal(120, c.Ot);
+        Assert.Equal(480, c.Mins);
+    }
+
     [Fact]
     public void Leave_days_skip_weekend()
     {
