@@ -71,7 +71,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var choices = await ApproverChoicesAsync(empId, projectId);
         if (approverId != null && choices.All(c => c.EmpId != approverId) && !(access.Emp(approverId)?.IsAdmin ?? false))
             throw new InvalidOperationException("Người duyệt không hợp lệ");
-        approverId ??= choices.FirstOrDefault()?.EmpId;
+        // DECISIONS 41: no approver chosen = Admin only (the reference defaulted to the first choice).
 
         var a = await db.Attendance.Include(x => x.Ot).FirstOrDefaultAsync(x => x.EmployeeId == empId && x.WorkDate == day.Date);
         if (a == null) { a = new Attendance { EmployeeId = empId, WorkDate = day.Date, UpdatedAt = DateTimeOffset.UtcNow }; db.Attendance.Add(a); }
@@ -98,14 +98,25 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var name = access.Emp(empId)!.Name;
         var text = $"{name} {(again ? "gửi lại đơn OT" : "gửi đơn OT")} {Fmt.Dmy(day)} {Fmt.Hm(from)}–{Fmt.Hm(to)} · {reason.Trim()}";
         db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = "req", Ref = access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"), Text = text });
-        FeedService.Notify(db, approverId, me, "ot", text + ", chờ bạn duyệt", access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"));
+        // DECISIONS 41: Admins always get the request; the chosen approver too.
+        foreach (var id in Deciders(empId, approverId))
+            FeedService.Notify(db, id, me, "ot", text + ", chờ bạn duyệt", access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"));
         await db.SaveChangesAsync();
         await MonthCloseService.SyncReopenAsync(db, access, att, empId, day);
         Publish(empId, day, approverId);
     }
 
+    /// <summary>Active Admins plus the chosen approver, without the employee themself.</summary>
+    private List<int> Deciders(int empId, int? approverId)
+    {
+        var to = access.Employees.Values.Where(e => e.IsAdmin && !access.IsLeft(e.Id)).Select(e => e.Id).ToList();
+        if (approverId is { } ap && !to.Contains(ap)) to.Add(ap);
+        return to.Where(x => x != empId).ToList();
+    }
+
+    /// <summary>Only while waiting: the first decision settles it (DECISIONS 41).</summary>
     public bool CanDecide(OtRequest o) =>
-        o.EmployeeId != access.MeEmp() &&
+        o.EmployeeId != access.MeEmp() && o.Status == "wait" &&
         (access.IsAdmin() || o.ApproverId == access.MeEmp() || access.Manages(o.EmployeeId));
 
     public async Task DecideAsync(int empId, DateTime day, bool approve, string? reason)
@@ -115,6 +126,8 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var a = await db.Attendance.Include(x => x.Ot).FirstOrDefaultAsync(x => x.EmployeeId == empId && x.WorkDate == day.Date)
                 ?? throw new InvalidOperationException("Không tìm thấy đơn OT");
         var o = a.Ot ?? throw new InvalidOperationException("Không tìm thấy đơn OT");
+        if (o.Status is "ok" or "no")
+            throw new InvalidOperationException($"Đơn OT này đã được {access.Emp(o.DecidedBy)?.Name ?? "người khác"} xử lý");
         access.Demand(CanDecide(o), "Bạn không duyệt được đơn OT này");
         var ctx = await att.RuleContextAsync();
         if (AttendanceRules.OtInfo(AttendanceService.ToInput(a), ctx).Status == "exp")
@@ -130,6 +143,8 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var text = $"{who} {(approve ? "đã duyệt" : "từ chối")} OT {Fmt.Dmy(day)} của {name}{(approve ? "" : ": " + reason!.Trim())}";
         db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = approve ? "ok" : "no", Ref = access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"), Text = text });
         FeedService.Notify(db, empId, me, approve ? "ot_ok" : "ot_no", text);
+        foreach (var id in Deciders(empId, o.ApproverId).Where(x => x != me))
+            FeedService.Notify(db, id, me, "ot", text + ", bạn không cần duyệt nữa", access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"));
         await db.SaveChangesAsync();
         await MonthCloseService.SyncReopenAsync(db, access, att, empId, day);
         Publish(empId, day, empId);
@@ -202,7 +217,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
                         (i.Kind == "ok" ? "Duyệt" : "Từ chối") + (i == lastDecision && req?.DecidedAs is { } r ? " · " + r : ""), Name(i.ByEmp), i.At));
             }
             var status = req?.Status ?? (steps.LastOrDefault(i => i.Kind is "ok" or "no")?.Kind ?? "gone");
-            if (status == "wait") hist.Add(new HistStep("w", "Chờ duyệt", req?.ApproverId != null ? Name(req.ApproverId) : "Quản lý", null));
+            if (status == "wait") hist.Add(new HistStep("w", "Chờ duyệt", req?.ApproverId != null ? Name(req.ApproverId) + " hoặc Admin" : "Admin", null));
             list.Add(new OtMsg(head, Name(head.ByEmp), status, hist));
         }
         return list.OrderByDescending(m => m.Msg.At).ToList();
@@ -212,6 +227,6 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
     {
         notifier.Publish(new ChangeEvent("ot_requests", empId, day.Date));
         notifier.Publish(new ChangeEvent("attendance", empId, day.Date));
-        notifier.Publish(new ChangeEvent("notifications", to, null));
+        notifier.Publish(new ChangeEvent("notifications", null, null)); // several recipients (DECISIONS 41)
     }
 }

@@ -35,7 +35,7 @@
                             · OT tính được: <b>@Fmt.Num((r.Calc?.Ot ?? 0) / 60m) giờ</b>
                             @if (!string.IsNullOrEmpty(o.Reason)) { <span> · @o.Reason</span> }
                         </div>
-                        <div class="sub" style="margin:0;font-size:13px">Người duyệt: @(Access.Emp(o.ApproverId)?.Name ?? "Admin")@if (o.DecidedAt != null) {<span> · @(Access.Emp(o.DecidedBy)?.Name ?? "Admin") (@o.DecidedAs) lúc @o.DecidedAt.Value.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</span>}</div>
+                        <div class="sub" style="margin:0;font-size:13px">Người duyệt: @(Access.Emp(o.ApproverId) is { } oa ? oa.Name + " hoặc Admin" : "Admin")@if (o.DecidedAt != null) {<span> · @(Access.Emp(o.DecidedBy)?.Name ?? "Admin") (@o.DecidedAs) lúc @o.DecidedAt.Value.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM HH:mm")</span>}</div>
                         @if (r.Status == "wait" && r.CanDecide)
                         {
                             <div class="btns"><button type="button" class="ghost" @onclick="() => AskReject(r)">Từ chối</button><button type="button" @onclick="() => Approve(r)">Duyệt</button></div>
@@ -164,9 +164,10 @@
             @foreach (var p in _projects) { <option value="@p.Id">@p.Code · @p.Name</option> }
         </select></label></div>
     <label>Người duyệt OT<select @bind="_o.Approver">
-        @if (_approvers.Count == 0) { <option value="">Admin duyệt (không có quản lý phù hợp)</option> }
+        <option value="">Không chọn (chỉ Admin duyệt)</option>
         @foreach (var a in _approvers) { <option value="@a.EmpId">@a.Name · @a.As</option> }
     </select></label>
+    <p style="margin:0;font-size:13px;color:var(--mute)">Admin luôn nhận được đơn. Người duyệt hoặc Admin duyệt trước thì người còn lại không cần duyệt nữa.</p>
     <div class="otday">
         @if (_dayRec?.CheckIn is { } ci)
         {
@@ -409,7 +410,7 @@
     {
         var me = Access.MeEmp()!.Value;
         var why = _o.Reason == "Khác" ? _o.Why : _o.Reason + (string.IsNullOrWhiteSpace(_o.Why) ? "" : " · " + _o.Why);
-        if (await Run(() => Ot.SubmitAsync(me, _o.Day, _o.From.ToTimeSpan(), _o.To.ToTimeSpan(), _o.Project, _o.Approver, why), "Đã gửi đơn OT"))
+        if (await Run(() => Ot.SubmitAsync(me, _o.Day, _o.From.ToTimeSpan(), _o.To.ToTimeSpan(), _o.Project, _o.Approver, why), _o.Approver != null && _approvers.FirstOrDefault(a => a.EmpId == _o.Approver) is { } ap ? $"Đã gửi đơn OT, chờ {ap.Name} hoặc Admin duyệt" : "Đã gửi đơn OT, chờ Admin duyệt"))
             await CloseDialog("odlg");
     }
 

@@ -191,4 +191,50 @@ public sealed class OtSubmitTests : IAsyncLifetime
         Assert.Contains("gửi lại đơn OT", m.Msg.Text);
         Assert.Equal(["Gửi đơn", "Duyệt", "Gửi lại đơn", "Chờ duyệt"], m.Hist.Select(h => h.Label.Split(" · ")[0]));
     }
+
+    // ===== DECISIONS 41: like đơn đi trễ, Admin always gets the request, the chosen approver too; first decision wins. =====
+
+    private async Task<List<int?>> OtNotesTo(string contains)
+    {
+        await using var db = Db();
+        return await db.Notifications.Where(n => n.Kind == "ot" && n.Text.Contains(contains)).Select(n => n.ToEmp).ToListAsync();
+    }
+
+    [Fact]
+    public async Task Chosen_approver_and_admin_both_get_the_request()
+    {
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), null, E("NV002"), "Kịp tiến độ dự án");
+        var to = await OtNotesTo("chờ bạn duyệt");
+        Assert.Contains(E("NV001"), to);
+        Assert.Contains(E("NV002"), to);
+    }
+
+    [Fact]
+    public async Task No_approver_chosen_goes_to_admin_only()
+    {
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
+        Assert.Equal([E("NV001")], await OtNotesTo("chờ bạn duyệt"));
+        await using var db = Db();
+        Assert.Null((await db.OtRequests.SingleAsync(x => x.EmployeeId == E("NV003"))).ApproverId);
+    }
+
+    [Fact]
+    public async Task Approver_decides_first_and_admin_no_longer_needs_to()
+    {
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), null, E("NV002"), "Kịp tiến độ dự án");
+        await As("NV002").DecideAsync(E("NV003"), Yesterday, true, null);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV001").DecideAsync(E("NV003"), Yesterday, false, "không"));
+        Assert.Contains("đã được", ex.Message);
+        Assert.Contains(E("NV001"), await OtNotesTo("không cần duyệt nữa"));
+        Assert.False((await As("NV001").ListAsync("2026-12")).Single().CanDecide);
+    }
+
+    [Fact]
+    public async Task Admin_decides_first_and_approver_no_longer_needs_to()
+    {
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), null, E("NV002"), "Kịp tiến độ dự án");
+        await As("NV001").DecideAsync(E("NV003"), Yesterday, false, "chưa cần");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV002").DecideAsync(E("NV003"), Yesterday, true, null));
+        Assert.Contains(E("NV002"), await OtNotesTo("không cần duyệt nữa"));
+    }
 }

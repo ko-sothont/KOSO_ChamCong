@@ -116,7 +116,8 @@
 
     /// <summary>DECISIONS 37: a pending đơn đi trễ notification opens the approval table on Chấm công.</summary>
     private static (string Url, string Label)? NoteLink(Notification n) =>
-        n.Kind == "late" && (n.Text.EndsWith("chờ Admin duyệt") || n.Text.EndsWith(AttendanceService.LateNoteSuffix)) ? ("/#duyet-di-tre", "Mở để duyệt") : null;
+        n.Kind == "late" && (n.Text.EndsWith("chờ Admin duyệt") || n.Text.EndsWith(AttendanceService.LateNoteSuffix)) ? ("/#duyet-di-tre", "Mở để duyệt")
+        : n.Kind == "ot" && n.Text.EndsWith(", chờ bạn duyệt") ? ("/tang-ca", "Mở để duyệt") : null;
 
     private async Task GoNote(string url)
     {
