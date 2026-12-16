@@ -99,19 +99,25 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var text = $"{name} {(again ? "gửi lại đơn OT" : "gửi đơn OT")} {Fmt.Dmy(day)} {Fmt.Hm(from)}–{Fmt.Hm(to)} · {reason.Trim()}";
         db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = "req", Ref = access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"), Text = text });
         // DECISIONS 41: Admins always get the request; the chosen approver too.
-        foreach (var id in Deciders(empId, approverId))
+        foreach (var id in await DecidersAsync(empId, approverId, projectId))
             FeedService.Notify(db, id, me, "ot", text + ", chờ bạn duyệt", access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"));
         await db.SaveChangesAsync();
         await MonthCloseService.SyncReopenAsync(db, access, att, empId, day);
         Publish(empId, day, approverId);
     }
 
-    /// <summary>Active Admins plus the chosen approver, without the employee themself.</summary>
-    private List<int> Deciders(int empId, int? approverId)
+    /// <summary>Everyone who may decide (DECISIONS 41/42): active Admins, the chosen approver, the employee's managers
+    /// (chain up + general managers) and the PM of the project; without the employee and people who left.</summary>
+    private async Task<List<int>> DecidersAsync(int empId, int? approverId, int? projectId)
     {
-        var to = access.Employees.Values.Where(e => e.IsAdmin && !access.IsLeft(e.Id)).Select(e => e.Id).ToList();
-        if (approverId is { } ap && !to.Contains(ap)) to.Add(ap);
-        return to.Where(x => x != empId).ToList();
+        var to = access.Employees.Values.Where(e => e.IsAdmin).Select(e => e.Id).ToList();
+        if (approverId is { } ap) to.Add(ap);
+        to.AddRange(access.ChainUp(empId));
+        to.AddRange(access.Seniors());
+        if (projectId != null)
+            to.AddRange(await db.Members.AsNoTracking().Where(m => m.ProjectId == projectId && m.RoleId == AppRoles.ProjectManager)
+                .Select(m => m.UserId).ToListAsync());
+        return to.Distinct().Where(x => x != empId && access.Emp(x) != null && !access.IsLeft(x)).ToList();
     }
 
     private HashSet<int> _myPmProjects = [];
@@ -157,7 +163,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
         var text = $"{who} {(approve ? "đã duyệt" : "từ chối")} OT {Fmt.Dmy(day)} của {name}{(approve ? "" : ": " + reason!.Trim())}";
         db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = Fmt.Ym(day), At = DateTimeOffset.UtcNow, ByEmp = me, Kind = approve ? "ok" : "no", Ref = access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"), Text = text });
         FeedService.Notify(db, empId, me, approve ? "ot_ok" : "ot_no", text);
-        foreach (var id in Deciders(empId, o.ApproverId).Where(x => x != me))
+        foreach (var id in (await DecidersAsync(empId, o.ApproverId, o.ProjectId)).Where(x => x != me))
             FeedService.Notify(db, id, me, "ot", text + ", bạn không cần duyệt nữa", access.CodeOf(empId) + "|" + day.ToString("yyyy-MM-dd"));
         await db.SaveChangesAsync();
         await MonthCloseService.SyncReopenAsync(db, access, att, empId, day);

@@ -210,10 +210,10 @@ public sealed class OtSubmitTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task No_approver_chosen_goes_to_admin_only()
+    public async Task No_approver_chosen_goes_to_admin_and_managers()
     {
         await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
-        Assert.Equal([E("NV001")], await OtNotesTo("chờ bạn duyệt"));
+        Assert.Equal([E("NV001"), E("NV002")], (await OtNotesTo("chờ bạn duyệt")).OrderBy(x => x).ToList());
         await using var db = Db();
         Assert.Null((await db.OtRequests.SingleAsync(x => x.EmployeeId == E("NV003"))).ApproverId);
     }
@@ -278,5 +278,24 @@ public sealed class OtSubmitTests : IAsyncLifetime
         await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), null, null, "Kịp tiến độ dự án");
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => As("NV004").DecideAsync(E("NV003"), Yesterday, true, null));
         await Assert.ThrowsAsync<UnauthorizedAccessException>(() => As("NV005").DecideAsync(E("NV003"), Yesterday, true, null));
+    }
+
+    [Fact]
+    public async Task Managers_and_project_pm_are_notified_too()
+    {
+        await AddPmProject();
+        await As("NV003").SubmitAsync(E("NV003"), Yesterday, T("17:30"), T("19:30"), E("DA001"), null, "Kịp tiến độ dự án");
+        var to = await OtNotesTo("chờ bạn duyệt");
+        Assert.Contains(E("NV001"), to);   // Admin
+        Assert.Contains(E("NV002"), to);   // direct manager
+        Assert.Contains(E("NV004"), to);   // PM of DA001
+        Assert.DoesNotContain(E("NV005"), to);
+        Assert.Equal(to.Count, to.Distinct().Count());
+
+        await As("NV004").DecideAsync(E("NV003"), Yesterday, true, null);
+        var done = await OtNotesTo("không cần duyệt nữa");
+        Assert.Contains(E("NV001"), done);
+        Assert.Contains(E("NV002"), done);
+        Assert.DoesNotContain(E("NV004"), done);
     }
 }

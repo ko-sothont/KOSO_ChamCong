@@ -167,7 +167,7 @@
         <option value="">Không chọn (chỉ Admin duyệt)</option>
         @foreach (var a in _approvers) { <option value="@a.EmpId">@a.Name · @a.As</option> }
     </select></label>
-    <p style="margin:0;font-size:13px;color:var(--mute)">Admin luôn nhận được đơn. Người duyệt hoặc Admin duyệt trước thì người còn lại không cần duyệt nữa.</p>
+    <p style="margin:0;font-size:13px;color:var(--mute)">Admin, cấp quản lý của bạn và PM dự án luôn nhận được đơn, cùng người duyệt bạn chọn. Ai duyệt trước thì những người còn lại không cần duyệt nữa.</p>
     <div class="otday">
         @if (_dayRec?.CheckIn is { } ci)
         {
