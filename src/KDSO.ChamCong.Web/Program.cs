@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -54,6 +55,24 @@ builder.Services.ConfigureApplicationCookie(o =>
                 await ctx.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
             }
         },
+    };
+});
+
+// DECISIONS 38: Nghỉ phép reachable from the internet through a Cloudflare tunnel; everything else stays LAN only.
+var external = builder.Configuration.GetSection("ExternalAccess").Get<ExternalAccessOptions>() ?? new ExternalAccessOptions();
+builder.Services.AddSingleton(external);
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddScoped<ExternalAccess>();
+builder.Services.AddRateLimiter(o =>
+{
+    // Sign-in and activation: 10 tries per 5 minutes per client IP (real IP behind the tunnel).
+    o.AddPolicy(AccountEndpoints.SignInLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(ExternalGate.ClientIp(ctx, external),
+        _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(5), QueueLimit = 0 }));
+    o.OnRejected = (ctx, _) =>
+    {
+        var back = ctx.HttpContext.Request.Path.StartsWithSegments("/account/activate") ? "/kich-hoat?msg=" : "/dang-nhap?err=";
+        ctx.HttpContext.Response.Redirect(back + (back.EndsWith("msg=") ? Uri.EscapeDataString(AccountEndpoints.TooMany) : "toomany"));
+        return ValueTask.CompletedTask;
     };
 });
 
@@ -106,7 +125,10 @@ if (!app.Environment.IsDevelopment())
     app.UseHsts();
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
+// Before HTTPS redirection: tunnel requests arrive as http from cloudflared on this machine (DECISIONS 38).
+app.Use((ctx, next) => ExternalGate.Middleware(ctx, _ => next(), external));
 app.UseHttpsRedirection();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.UseAntiforgery();

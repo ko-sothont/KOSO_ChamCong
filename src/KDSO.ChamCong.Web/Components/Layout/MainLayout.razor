@@ -5,6 +5,7 @@
 @inject ChangeNotifier Notifier
 @inject IJSRuntime JS
 @inject NavigationManager Nav
+@inject ExternalAccess Ext
 
 <Toaster>
     <header class="hdr">
@@ -75,7 +76,7 @@
     protected override async Task OnInitializedAsync()
     {
         await Access.LoadAsync();
-        _tabs = Tabs.Visible(Access);
+        _tabs = VisibleTabs();
         var e = Access.Emp(Access.MeEmp());
         _who = e != null ? e.Name : Access.IsOwner() ? (Access.Email + " · Owner") : (Access.Email ?? "");
         _ini = e != null ? Ui.Ini(e.Name) : (Access.Email ?? "?")[..1].ToUpperInvariant();
@@ -96,7 +97,7 @@
             await _gate.WaitAsync();
             try
             {
-                if (e.Table == "employees") { await Access.LoadAsync(force: true); _tabs = Tabs.Visible(Access); }
+                if (e.Table == "employees") { await Access.LoadAsync(force: true); _tabs = VisibleTabs(); }
                 _unread = await Feed.UnreadAsync();
                 StateHasChanged();
             }
@@ -130,6 +131,10 @@
         try { await Feed.MarkAllReadAsync(); _notes = await Feed.ListAsync(); } finally { _gate.Release(); }
         _unread = 0;
     }
+
+    /// <summary>DECISIONS 38: through the tunnel the menu shows only Nghỉ phép.</summary>
+    private IReadOnlyList<Tabs.Tab> VisibleTabs() =>
+        Ext.IsExternal ? Tabs.Visible(Access).Where(t => t.Href == ExternalGate.LeavePath).ToList() : Tabs.Visible(Access);
 
     private bool IsCurrent(Tabs.Tab t)
     {

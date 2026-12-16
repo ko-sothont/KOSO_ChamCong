@@ -230,6 +230,88 @@ Bảng người dùng và dự án đã đặt tên, kiểu cột giống module
 
 Sau khi gộp, mở web bằng tài khoản Admin, kiểm tra Bảng công tháng gần nhất và tab Dự án.
 
+## 15. Cho nhân viên ở ngoài công ty dùng Nghỉ phép (Cloudflare Tunnel)
+
+Mục đích: nhân viên ở nhà / đi công trình mở `https://nghiphep.<tên-miền>` trên điện thoại hoặc máy tính để gửi, huỷ, duyệt đơn nghỉ phép.
+Chỉ trang Nghỉ phép, đăng nhập và kích hoạt tài khoản mở ra internet; mọi chức năng khác vẫn chỉ dùng trong LAN.
+Máy chủ **không** cần mở cổng trên router: `cloudflared` chạy trên máy chủ tự kết nối ra Cloudflare.
+
+### 15.1 Mua tên miền trên Cloudflare
+1. Vào https://dash.cloudflare.com, tạo tài khoản (miễn phí) bằng email công ty.
+2. Menu trái **Domain Registration → Register Domains**, gõ tên muốn dùng (ví dụ `kdso-nhansu.com`), chọn tên còn trống, thanh toán bằng thẻ (khoảng 10–11 USD/năm).
+3. Tên miền tự nằm trong tài khoản, gói **Free**. Từ đây gọi tên miền này là `<TEN-MIEN>`.
+
+> Dùng tên miền `.vn` sẵn có cũng được nhưng phải chuyển nameserver sang Cloudflare, và **toàn bộ** DNS (kể cả email) sẽ do Cloudflare quản lý. Chỉ làm khi có người phụ trách IT kiểm tra.
+
+### 15.2 Mở một cổng nội bộ cho đường hầm trên IIS
+1. **IIS Manager → Sites → KdsoChamCong → Bindings… → Add**.
+2. **Type** `http`, **IP address** `127.0.0.1`, **Port** `8080`, **Host name** để trống → **OK**.
+   (Cổng này chỉ nghe trên chính máy chủ, máy khác trong LAN không vào được.)
+
+### 15.3 Khai báo tên miền ngoài cho web
+Mở `C:\inetpub\KdsoChamCong\appsettings.Production.json`, thêm:
+```json
+"ExternalAccess": {
+  "Host": "nghiphep.<TEN-MIEN>"
+}
+```
+Lưu tệp, rồi **Recycle** Application Pool `KdsoChamCong`.
+Nếu `cloudflared` chạy trên **máy khác** máy chủ web, thêm IP máy đó: `"TunnelProxies": ["192.168.1.20"]`.
+
+### 15.4 Cài cloudflared và tạo đường hầm
+Mở **PowerShell (Run as administrator)** trên máy chủ:
+```powershell
+winget install --id Cloudflare.cloudflared
+```
+Đóng và mở lại PowerShell (Admin), rồi:
+```powershell
+cloudflared tunnel login
+```
+Trình duyệt mở ra → chọn tên miền `<TEN-MIEN>` → **Authorize**.
+```powershell
+cloudflared tunnel create kdso-nghiphep
+```
+Lệnh in ra **Tunnel ID** (chuỗi dạng `6ff42ae2-...`) và đường dẫn tệp `<TUNNEL-ID>.json`. Chép tệp `.json` đó vào `C:\cloudflared\`.
+```powershell
+cloudflared tunnel route dns kdso-nghiphep nghiphep.<TEN-MIEN>
+```
+
+### 15.5 Tệp cấu hình đường hầm (chỉ cho qua trang Nghỉ phép)
+1. Lấy tệp mẫu `deploy\cloudflared\config.yml` trong mã nguồn.
+2. Thay `<TUNNEL-ID>` (2 chỗ) và `<TEN-MIEN>` (4 chỗ).
+3. Lưu thành `C:\Windows\System32\config\systemprofile\.cloudflared\config.yml` (thư mục `.cloudflared` tạo mới nếu chưa có).
+4. Kiểm tra cú pháp:
+```powershell
+cloudflared tunnel --config C:\Windows\System32\config\systemprofile\.cloudflared\config.yml ingress validate
+```
+   Phải thấy `OK`.
+
+### 15.6 Chạy đường hầm như dịch vụ Windows (tự chạy khi khởi động máy)
+```powershell
+cloudflared service install
+```
+Mở **services.msc**, kiểm tra dịch vụ **Cloudflared agent** ở trạng thái **Running**, Startup type **Automatic**.
+
+### 15.7 Kiểm tra
+Dùng điện thoại **tắt Wi-Fi, bật 4G**:
+1. Mở `https://nghiphep.<TEN-MIEN>` → tự chuyển tới trang đăng nhập → đăng nhập → thấy tab **Nghỉ phép** (chỉ một tab).
+2. Mở `https://nghiphep.<TEN-MIEN>/bang-cong` → phải báo lỗi 404.
+3. Trong LAN, địa chỉ cũ `https://chamcong.kdso.local` vẫn dùng đầy đủ.
+
+### 15.8 (Tuỳ chọn) Thêm lớp mã qua email: Cloudflare Access
+Người lạ sẽ không thấy cả trang đăng nhập; nhân viên phải nhập mã gửi tới email trước.
+1. dash.cloudflare.com → **Zero Trust** (gói Free, tối đa 50 người) → **Access → Applications → Add an application → Self-hosted**.
+2. **Application domain**: `nghiphep.<TEN-MIEN>`.
+3. **Policy**: Action **Allow**, Include **Emails** → nhập email từng nhân viên (hoặc **Emails ending in** nếu mọi người dùng email công ty).
+4. **Identity providers**: **One-time PIN**.
+Nhược điểm: thêm / bớt nhân viên phải sửa cả danh sách này.
+
+### Bảo mật đã có sẵn trong web
+- Sai mật khẩu 10 lần → khoá tài khoản tạm thời.
+- Một địa chỉ IP thử đăng nhập / kích hoạt quá 10 lần trong 5 phút → phải đợi ("Bạn thử quá nhiều lần…").
+- Người nghỉ việc / bị khoá không đăng nhập được, kể cả từ ngoài.
+- Muốn tắt truy cập từ ngoài ngay: dừng dịch vụ **Cloudflared agent** trong services.msc.
+
 ## Xử lý sự cố thường gặp
 
 | Hiện tượng | Cách xử lý |

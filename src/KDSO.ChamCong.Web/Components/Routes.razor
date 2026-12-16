@@ -1,9 +1,21 @@
+@inject ExternalAccess Ext
+
+@* DECISIONS 38: through the tunnel only Nghỉ phép and the sign-in pages render, also on in-app navigation. *@
 <Router AppAssembly="typeof(Program).Assembly" NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
-        <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
-            <NotAuthorized>
-                <RedirectToLogin />
-            </NotAuthorized>
-        </AuthorizeRouteView>
+        @if (Ext.IsExternal && !ExternalGate.PageAllowed(routeData.PageType))
+        {
+            <LayoutView Layout="typeof(Layout.MainLayout)">
+                <ExternalOnly />
+            </LayoutView>
+        }
+        else
+        {
+            <AuthorizeRouteView RouteData="routeData" DefaultLayout="typeof(Layout.MainLayout)">
+                <NotAuthorized>
+                    <RedirectToLogin />
+                </NotAuthorized>
+            </AuthorizeRouteView>
+        }
     </Found>
 </Router>

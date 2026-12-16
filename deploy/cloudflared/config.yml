@@ -1,0 +1,25 @@
+# Cloudflare Tunnel: only Nghỉ phép and the sign-in pages go through (DECISIONS 38).
+# Copy to C:\Users\<user>\.cloudflared\config.yml (or C:\Windows\System32\config\systemprofile\.cloudflared\ for the service)
+# and replace the 3 values in <...>. See docs/DEPLOY.md, section 15.
+tunnel: <TUNNEL-ID>
+credentials-file: C:\cloudflared\<TUNNEL-ID>.json
+
+ingress:
+  # Pages and sign-in
+  - hostname: nghiphep.<TEN-MIEN>
+    path: ^/(nghi-phep|dang-nhap|kich-hoat|dang-xuat|account/login|account/activate|not-found|Error)/?$
+    service: http://127.0.0.1:8080
+  # Blazor scripts and live connection
+  - hostname: nghiphep.<TEN-MIEN>
+    path: ^/(_framework|_content|_blazor)
+    service: http://127.0.0.1:8080
+  # Root goes to Nghỉ phép (the web redirects it)
+  - hostname: nghiphep.<TEN-MIEN>
+    path: ^/$
+    service: http://127.0.0.1:8080
+  # Style sheets, scripts, icons, fonts
+  - hostname: nghiphep.<TEN-MIEN>
+    path: \.(css|js|mjs|map|png|svg|ico|woff2?|webmanifest)$
+    service: http://127.0.0.1:8080
+  # Everything else is refused at Cloudflare
+  - service: http_status:404

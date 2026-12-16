@@ -23,6 +23,10 @@ public sealed class VietnameseIdentityErrors : IdentityErrorDescriber
 /// <summary>Form posts for sign in, activation and sign out (static pages post here).</summary>
 public static class AccountEndpoints
 {
+    /// <summary>Rate limit policy for sign-in and activation posts (DECISIONS 38).</summary>
+    public const string SignInLimit = "signin";
+    public const string TooMany = "Bạn thử quá nhiều lần. Hãy đợi vài phút rồi thử lại.";
+
     public static void MapAccountEndpoints(this WebApplication app)
     {
         app.MapPost("/account/login", async ([FromForm] string email, [FromForm] string password, [FromForm] string? returnUrl,
@@ -42,7 +46,7 @@ public static class AccountEndpoints
             if (!r.Succeeded) return Results.LocalRedirect(back + "&err=wrong");
             await acc.RecordLoginAsync(email);
             return Results.LocalRedirect(Safe(returnUrl));
-        });
+        }).RequireRateLimiting(SignInLimit);
 
         app.MapPost("/account/activate", async ([FromForm] string email, [FromForm] string code, [FromForm] string password,
             [FromForm] string confirm, AccountService acc, SignInManager<AppUser> signIn) =>
@@ -54,7 +58,7 @@ public static class AccountEndpoints
             await signIn.PasswordSignInAsync(email, password!, isPersistent: true, lockoutOnFailure: false);
             await acc.RecordLoginAsync(email);
             return Results.LocalRedirect("/");
-        });
+        }).RequireRateLimiting(SignInLimit);
 
         app.MapPost("/dang-xuat", async (SignInManager<AppUser> signIn) =>
         {
