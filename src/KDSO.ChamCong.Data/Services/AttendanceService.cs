@@ -370,6 +370,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
                         tip.Add((lt.TryGetValue(rec.Status!, out var t) ? t.Name : rec.Status == "L" ? "Lễ" : rec.Status == "V" ? "Vắng" : rec.Status!)
                                 + (rec.LeavePart is "am" or "pm" or "half" ? " (nửa ngày)" : ""));
                     if (rec.CheckIn != null) tip.Add($"{Fmt.Hm(rec.CheckIn)}{(rec.CheckOut != null ? "–" + Fmt.Hm(rec.CheckOut) : "")}");
+                    if (c?.NoOut == true && c.Mins == 0) tip.Add("Quên chấm ra: chưa tính giờ, công. Sửa giờ ra để được tính.");
                     if (rec.LateStatus != null) tip.Add($"Đơn đi trễ{(string.IsNullOrEmpty(rec.LateReason) ? "" : " (" + rec.LateReason + ")")}: {(rec.LateStatus == "ok" ? "đã duyệt, tính như đến đúng giờ" : rec.LateStatus == "no" ? "bị từ chối" : "chờ Admin duyệt")}");
                     if (rec.OtIn != null) tip.Add($"Chấm tăng ca {Fmt.Hm(rec.OtIn)}–{(rec.OtOut != null ? Fmt.Hm(rec.OtOut) : "chưa ra")}");
                     if (MonthCloseService.ParseStaffEdit(rec.StaffEdit) is { } se)

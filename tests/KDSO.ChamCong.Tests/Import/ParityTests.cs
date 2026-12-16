@@ -38,9 +38,13 @@ public class ParityTests
         // Intended differences from the reference, each with its DECISIONS row.
         var changed = new Dictionary<string, string>
         {
-            // DECISIONS 39: forgotten check-out no longer hides the 53 late minutes (08:53 in, no out).
-            ["NV009 2026-12-09 ô"] = "7,5",
-            ["NV009 Giờ công"] = "24,5",
+            // DECISIONS 39: forgotten check-out (08:53 in, no out) counts nothing until fixed; reference gave 8,5 h, 1 công.
+            ["NV009 2026-12-09 ô"] = "?",
+            ["NV009 2026-12-09 màu"] = "c-h",
+            ["NV009 Công làm"] = "0",
+            ["NV009 Hưởng lương"] = "2",
+            ["NV009 Giờ công"] = "17",
+            ["NV009 Muộn"] = "0",
         };
         void Eq(string what, object? exp, object? act)
         {

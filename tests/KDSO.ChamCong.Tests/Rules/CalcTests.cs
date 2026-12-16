@@ -158,43 +158,43 @@ public class CalcTests
         Assert.Equal("exp", AttendanceRules.OtInfo(r, Ctx("2026-12-06")).Status);
     }
 
+    // DECISIONS 39: a working day left without check-out counts nothing until the check-out is fixed.
     [Fact]
-    public void NoOut_past_day_counts_full()
+    public void NoOut_past_day_counts_nothing_until_fixed()
     {
         var c = AttendanceRules.Calc(new DayInput { In = T("08:00") }, D("2026-12-02"), Ctx())!;
-        Assert.Equal(480, c.Mins); Assert.True(c.NoOut);
+        Assert.True(c.NoOut);
+        Assert.Equal(0, c.Mins);
+        Assert.Equal(0, c.Cong);
+        Assert.Equal("?", c.Sym);
     }
 
-    // DECISIONS 39: a forgotten check-out still counts to shift end, but late minutes are deducted like any day.
     [Fact]
-    public void NoOut_late_arrival_loses_the_late_minutes()
+    public void NoOut_late_arrival_counts_nothing_and_no_late_until_fixed()
     {
         var c = AttendanceRules.Calc(new DayInput { In = T("11:47") }, D("2026-12-02"), Ctx())!;
         Assert.True(c.NoOut);
-        Assert.Equal(227, c.Late);
-        Assert.Equal(240, c.Mins);   // 11:47–17:30 minus lunch 12:00–13:30 = 253 → rounded down to 30'
-        Assert.Equal(0.5m, c.Cong);
-        Assert.Equal("½", c.Sym);
-    }
-
-    [Fact]
-    public void NoOut_with_approved_late_request_counts_full()
-    {
-        var c = AttendanceRules.Calc(new DayInput { In = T("11:47"), LateStatus = "ok" }, D("2026-12-02"), Ctx())!;
-        Assert.True(c.NoOut);
+        Assert.Equal(0, c.Mins);
+        Assert.Equal(0, c.Cong);
         Assert.Equal(0, c.Late);
-        Assert.Equal(480, c.Mins);
-        Assert.Equal(1, c.Cong);
     }
 
     [Fact]
-    public void NoOut_keeps_ot_of_the_request()
+    public void NoOut_has_no_ot_even_with_a_request()
     {
         var r = new DayInput { In = T("08:00"), OtFrom = T("17:30"), OtTo = T("19:30"), OtRequestDate = D("2026-12-02") };
         var c = AttendanceRules.Calc(r, D("2026-12-02"), Ctx())!;
         Assert.True(c.NoOut);
-        Assert.Equal(120, c.Ot);
-        Assert.Equal(480, c.Mins);
+        Assert.Equal(0, c.Ot);
+        Assert.Equal(0, c.Mins);
+    }
+
+    [Fact]
+    public void NoOut_today_is_still_open()
+    {
+        var c = AttendanceRules.Calc(new DayInput { In = T("08:00") }, D("2026-12-06"), Ctx("2026-12-06"))!;
+        Assert.False(c.NoOut);
+        Assert.True(c.Open);
     }
 
     [Fact]
