@@ -43,11 +43,11 @@ else
             @if (rows.Count == 0) { <tr><td colspan="5" class="sub">Không có tài khoản nào khớp.</td></tr> }
             @foreach (var r in rows)
             {
-                <tr>
+                <tr class="@(r.Left ? "eleft" : "")">
                     <td>
                         <b>@r.Name</b> <span class="sub" style="margin:0">@(Access.Emp(r.EmpId)?.Code)</span>
                         @if (r.IsOwner) { <span class="kbadge">Admin cao nhất</span> } else if (r.IsAdmin) { <span class="kbadge">Admin</span> }
-                        @if (r.Paused) { <span class="kbadge">Tạm nghỉ</span> }
+                        @if (r.Left) { <span class="esb left" title="Đã nghỉ việc: vẫn đăng nhập được nhưng chỉ xem lịch sử của mình">Nghỉ việc · chỉ xem</span> } else if (r.Paused) { <span class="kbadge">Tạm nghỉ</span> }
                         @if (!string.IsNullOrEmpty(r.JobTitle)) { <div class="sub" style="margin:0;font-size:12.5px">@r.JobTitle</div> }
                     </td>
                     <td>@(r.Email ?? "—")</td>
@@ -62,9 +62,6 @@ else
                         {
                             case AccountState.NoEmail:
                                 <a class="ghostlink" href="/nhan-vien">Nhập email ở tab Nhân viên</a>
-                                break;
-                            case AccountState.Left:
-                                <span class="sub" style="margin:0">Không đăng nhập được</span>
                                 break;
                             case AccountState.NoCode or AccountState.Pending or AccountState.Expired:
                                 <button type="button" @onclick="() => Issue(r)">@(r.State == AccountState.NoCode ? "Cấp mã kích hoạt" : "Cấp mã mới")</button>
@@ -107,7 +104,7 @@ else
     private enum Act { Lock, Reset }
 
     private static readonly AccountState[] Order =
-        [AccountState.Active, AccountState.Pending, AccountState.Expired, AccountState.NoCode, AccountState.TempLocked, AccountState.Disabled, AccountState.NoEmail, AccountState.Left];
+        [AccountState.Active, AccountState.Pending, AccountState.Expired, AccountState.NoCode, AccountState.TempLocked, AccountState.Disabled, AccountState.NoEmail];
 
     private IReadOnlyList<AccountRow> _rows = [];
     private AccountState? _filter;

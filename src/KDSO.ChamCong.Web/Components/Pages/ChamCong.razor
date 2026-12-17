@@ -17,7 +17,7 @@
         </div>
     </div>
     <div class="rackhead">
-        <span class="sample">@(_me == null ? "Tài khoản Owner không gắn với nhân viên, không tự chấm công." : "")</span>
+        <span class="sample">@(Access.MeLeft() ? "Bạn đã nghỉ việc, không chấm công được nữa." : _me == null ? "Tài khoản Owner không gắn với nhân viên, không tự chấm công." : "")</span>
         <span class="cibtns">
             @if (_me != null)
             {
@@ -186,7 +186,7 @@
         _lateLim = _ctx.Settings.LateMakeupMax;
         _lateWait = await Att.PendingLateAsync();
         _shiftText = $"{Fmt.Hm(_ctx.Settings.WorkStart)}–{Fmt.Hm(_ctx.Settings.WorkEnd)}";
-        _me = Access.MeEmp();
+        _me = Access.MeLeft() ? null : Access.MeEmp();
         var all = await Att.GetTodayAsync();
         _team = all.ToList();
         if (_me != null) _mine = all.FirstOrDefault(x => x.Emp.Id == _me);

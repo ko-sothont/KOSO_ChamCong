@@ -68,7 +68,7 @@
                 {
                     var s = row.Summary;
                     var cr = _close?.Rows.GetValueOrDefault(row.Emp.Id);
-                    <tr><th class="nm">@row.Emp.Name @if (row.Emp.Id == Access.MeEmp()) {<span class="youb">bạn</span>} @if (row.EmpState != "active") {<span class="esb @row.EmpState">@(row.EmpState == "left" ? "Nghỉ việc" : "Tạm nghỉ")</span>}</th>
+                    <tr class="@(row.EmpState == "left" ? "eleft" : "")"><th class="nm">@row.Emp.Name @if (row.Emp.Id == Access.MeEmp()) {<span class="youb">bạn</span>} @if (row.EmpState != "active") {<span class="esb @row.EmpState">@(row.EmpState == "left" ? "Nghỉ việc" : "Tạm nghỉ")</span>}</th>
                         @foreach (var cell in row.Cells)
                         {
                             var c = cell.Result;

@@ -43,6 +43,7 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     private bool _loaded;
     private int? _me;
     private bool _owner;
+    private bool _meLeft;
     private string? _email;
     private Dictionary<int, Employee> _emps = new();
 
@@ -66,11 +67,14 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
         int? linked = uid == null ? null : await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.UserId).FirstOrDefaultAsync();
         _owner = _email != null && await db.Owners.AnyAsync(o => o.Email == _email.ToLower());
         var today = clock.Today;
-        _me = p.Identity?.IsAuthenticated == true
-            ? _emps.Values.FirstOrDefault(e =>
-                (linked != null && e.Id == linked || _email != null && string.Equals(e.Email, _email, StringComparison.OrdinalIgnoreCase))
-                && e.Status != UserStatus.Locked && !e.IsLeftOn(today))?.Id
+        // DECISIONS 46: a left employee still signs in, read-only (own history only, no rights, no writes).
+        var mine = p.Identity?.IsAuthenticated == true
+            ? _emps.Values.Where(e =>
+                    linked != null && e.Id == linked || _email != null && string.Equals(e.Email, _email, StringComparison.OrdinalIgnoreCase))
+                .OrderBy(e => e.Status == UserStatus.Locked || e.IsLeftOn(today)).FirstOrDefault()
             : null;
+        _me = mine?.Id;
+        _meLeft = mine != null && (mine.Status == UserStatus.Locked || mine.IsLeftOn(today));
         _loaded = true;
     }
 
@@ -85,8 +89,23 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     public int? MeEmp() { Need(); return _me; }
     public string? Email { get { Need(); return _email; } }
     public bool IsOwner() { Need(); return _owner; }
-    public bool IsAdmin() => IsOwner() || Emp(MeEmp())?.IsAdmin == true;
-    public bool IsMember() => IsOwner() || MeEmp() != null;
+    /// <summary>The signed-in employee has left (or is Locked): may read own history, nothing else.</summary>
+    public bool MeLeft() { Need(); return _meLeft && !_owner; }
+    public bool IsAdmin() => IsOwner() || !MeLeft() && Emp(MeEmp())?.IsAdmin == true;
+    /// <summary>Signed in as a working employee (or owner): may write.</summary>
+    public bool IsMember() => IsOwner() || MeEmp() != null && !MeLeft();
+
+    public const string LeftReadOnly = "Tài khoản đã nghỉ việc chỉ xem được lịch sử, không thao tác được";
+
+    /// <summary>Refuses writes for a left employee's read-only account.</summary>
+    public void DemandActive() => Demand(!MeLeft(), LeftReadOnly);
+
+    /// <summary>The signed-in working employee, for self-service writes.</summary>
+    public int ActingEmp()
+    {
+        DemandActive();
+        return MeEmp() ?? throw new UnauthorizedAccessException("Bạn chưa được liên kết với nhân viên nào");
+    }
 
     /// <summary>
     /// Left on <paramref name="day"/> (default today). users.status = 3 (locked, possibly by the old module) counts as left
@@ -110,7 +129,7 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     public IReadOnlyList<int> Seniors() =>
         Employees.Values.Where(e => e.ManagerId == null && e.IsGm && !IsLeft(e.Id)).OrderBy(e => e.Sort).Select(e => e.Id).ToList();
 
-    public bool IsSenior() => MeEmp() is { } me && Seniors().Contains(me);
+    public bool IsSenior() => !MeLeft() && MeEmp() is { } me && Seniors().Contains(me);
 
     /// <summary>Reference FULL(): admin or senior sees everything.</summary>
     public bool Full() => IsAdmin() || IsSenior();
@@ -129,11 +148,11 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
         return list;
     }
 
-    public bool Manages(int target) => MeEmp() is { } me && (ChainUp(target).Contains(me) || IsSenior());
-    public bool ManagesAnyone() => MeEmp() is { } me && Employees.Values.Any(e => ChainUp(e.Id).Contains(me));
+    public bool Manages(int target) => !MeLeft() && MeEmp() is { } me && (ChainUp(target).Contains(me) || IsSenior());
+    public bool ManagesAnyone() => !MeLeft() && MeEmp() is { } me && Employees.Values.Any(e => ChainUp(e.Id).Contains(me));
 
-    /// <summary>Reference vis().</summary>
-    public bool CanViewEmp(int target) => Full() || MeEmp() is { } me && (target == me || ChainUp(target).Contains(me));
+    /// <summary>Reference vis(). A left employee sees only themself.</summary>
+    public bool CanViewEmp(int target) => Full() || MeEmp() is { } me && (target == me || !MeLeft() && ChainUp(target).Contains(me));
 
     public IReadOnlyList<Employee> VisibleEmployees() =>
         Employees.Values.Where(e => CanViewEmp(e.Id)).OrderBy(e => e.Sort).ThenBy(e => e.Id).ToList();

@@ -57,6 +57,7 @@ public sealed class OtService(AppDbContext db, AccessService access, AttendanceS
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
+        access.DemandActive();
         var me = access.MeEmp();
         // Changed from the reference (DECISIONS 30): the employee files OT after doing it; nobody files on their behalf.
         access.Demand(empId == me, "Đơn OT do chính nhân viên gửi sau khi làm xong");

@@ -23,7 +23,7 @@ else
             @foreach (var e in Shown())
             {
                 var st = Access.IsLeft(e.Id) ? "Nghỉ việc" : Access.PauseOn(e.Id, Access.Clock.Today) != null ? "Tạm nghỉ" : "Đang làm";
-                <tr><td>@e.Code</td><td><b>@e.Name</b></td><td>@e.Email</td><td>@e.JobTitle</td><td>@(Access.Emp(e.ManagerId)?.Name)</td>
+                <tr class="@(st == "Nghỉ việc" ? "eleft" : "")"><td>@e.Code</td><td><b>@e.Name</b></td><td>@e.Email</td><td>@e.JobTitle</td><td>@(Access.Emp(e.ManagerId)?.Name)</td>
                     <td>@string.Join(", ", new[] { e.IsAdmin ? "Admin" : null, e.IsGm ? "Quản lý chung" : null, e.IsPm ? "PM" : null }.Where(x => x != null))</td>
                     <td><span class="esb @(st == "Nghỉ việc" ? "left" : st == "Tạm nghỉ" ? "pause" : "")">@st</span></td>
                     <td>@_acc.GetValueOrDefault(e.Id)</td>

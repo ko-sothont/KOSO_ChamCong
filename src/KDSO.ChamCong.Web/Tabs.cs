@@ -17,11 +17,12 @@ public static class Tabs
         {
             (new("tong-quan", "Tổng quan", "/tong-quan", "chart"), a.MeEmp() != null),
             (new("hom-nay", "Chấm công", "/", "clock"), true),
-            (new("cong-viec", "Công việc", "/cong-viec", "tasks"), true),
+            // DECISIONS 46: a left employee keeps only the tabs with their own history.
+            (new("cong-viec", "Công việc", "/cong-viec", "tasks"), !a.MeLeft()),
             (new("bang-cong", "Bảng công", "/bang-cong", "table"), true),
             (new("nghi-phep", "Nghỉ phép", "/nghi-phep", "leave"), true),
             (new("tang-ca", "Tăng ca", "/tang-ca", "ot"), true),
-            (new("du-an", "Dự án", "/du-an", "folder"), true),
+            (new("du-an", "Dự án", "/du-an", "folder"), !a.MeLeft()),
             (new("to-chuc", "Tổ chức", "/to-chuc", "org", Manage), a.Full()),
             (new("nhan-vien", "Nhân viên", "/nhan-vien", "users", Manage), a.IsAdmin()),
             // Not in the reference: login accounts of employees (state, codes, lock).

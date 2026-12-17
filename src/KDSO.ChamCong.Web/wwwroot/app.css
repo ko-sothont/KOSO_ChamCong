@@ -258,6 +258,8 @@ dialog.ts{width:min(1100px,96vw)}.ts h3{margin:0 0 4px}.ts .tsh{display:flex;fle
 .rqbox{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:14px;color:var(--mute)}.rqbox input{flex:1;min-width:180px;min-height:38px}.rqbox button{min-height:38px}
 .tshist{margin-top:12px;font-size:13.5px}.tshist h4{margin:0 0 6px;font-size:14px}.tshist div{display:grid;grid-template-columns:120px 1fr;gap:2px 10px;padding:4px 0;border-top:1px solid var(--line)}.tshist time{font-family:"JetBrains Mono",monospace;font-size:12px;color:var(--mute)}
 .esb{display:inline-block;font-size:10.5px;font-weight:800;border-radius:99px;padding:0 7px;margin-left:4px;vertical-align:middle}.esb.pause{background:var(--amb-bg);color:var(--amber)}.esb.left{background:var(--bg);color:var(--mute);border:1px solid var(--line)}.offd{color:var(--line)}
+/* DECISIONS 46: left employees stay visible to Admin, faded */
+.eleft>*{opacity:.5}.eleft:hover>*,.eleft:focus-within>*{opacity:.85}
 .efil{display:flex;gap:6px;flex-wrap:wrap}.efil button{min-height:34px;padding:0 12px;font-size:13.5px}
 .cibtns{display:flex;gap:8px;margin-left:auto}.cibtns button{min-height:44px;padding:0 22px}.cibtns button.dk{color:#fff;border-color:#5a646b;background:transparent}.cibtns button:disabled{opacity:.45;cursor:not-allowed}.rackhead #pxopen{margin-left:8px}
 .hs{grid-column:1/-1;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px}.hs label{display:grid;gap:3px;font-size:13px;color:var(--mute)}.hs input,.hs select{min-height:40px;font-size:14px;padding:0 8px;width:100%}

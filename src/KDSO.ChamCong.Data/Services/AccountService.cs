@@ -15,7 +15,7 @@ public enum AccountState { Active, Pending, Expired, NoCode, Disabled, TempLocke
 public sealed record AccountRow(
     int EmpId, string Name, string? Email, string? JobTitle, AccountState State,
     DateTimeOffset? CodeExpires, DateTimeOffset? LastLogin, DateTimeOffset? LockedUntil, int FailedCount,
-    bool IsOwner, bool IsAdmin, bool Paused);
+    bool IsOwner, bool IsAdmin, bool Paused, bool Left = false);
 
 /// <summary>Account activation with Admin-issued 6-digit codes (7 days), reset, and login pre-checks.</summary>
 public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, AccessService access, TimeProvider time)
@@ -77,7 +77,6 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
         var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == employeeId);
         if (string.IsNullOrEmpty(e.Email)) throw new InvalidOperationException("Nhân viên chưa có email");
-        if (e.IsLeftOn(access.Clock.Today)) throw new InvalidOperationException("Nhân viên đã nghỉ việc");
         var before = await StateOfAsync(e.Email);
         var code = await IssueForEmailAsync(e.Email);
         await LogAsync(employeeId, before, "Cấp mã kích hoạt mới");
@@ -111,11 +110,10 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
     public async Task<LoginCheck> CheckAsync(string email)
     {
         email = email.Trim().ToLowerInvariant();
-        var today = TimeZoneInfo.ConvertTime(time.GetUtcNow(), VnClock.Zone).Date;
         var isOwner = await db.Owners.AnyAsync(o => o.Email == email);
         var e = await db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Email == email);
         if (e == null && !isOwner) return LoginCheck.Unknown;
-        if (e != null && (e.Status == UserStatus.Locked || e.IsLeftOn(today)) && !isOwner) return LoginCheck.Left;
+        // DECISIONS 46: a left employee still signs in (read-only); LoginCheck.Left is no longer returned.
         var u = await users.FindByEmailAsync(email);
         if (u != null && IsDisabled(u) && !isOwner) return LoginCheck.Disabled;
         if (u == null || !await users.HasPasswordAsync(u)) return LoginCheck.NotActivated;
@@ -165,7 +163,6 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
             var u = e.Email == null ? null : byEmail.GetValueOrDefault(e.Email.ToLowerInvariant());
             var left = access.IsLeft(e.Id, today);
             var state = string.IsNullOrEmpty(e.Email) ? AccountState.NoEmail
-                : left ? AccountState.Left
                 : u == null ? AccountState.NoCode
                 : IsDisabled(u) ? AccountState.Disabled
                 : u.LockoutEnd > now ? AccountState.TempLocked
@@ -176,7 +173,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
             return new AccountRow(e.Id, e.Name, e.Email, e.JobTitle, state,
                 u?.PasswordHash == null ? u?.ActivationExpires : null, u?.LastLoginAt,
                 u?.LockoutEnd > now ? u.LockoutEnd : null, u?.AccessFailedCount ?? 0,
-                e.Email != null && owners.Contains(e.Email), e.IsAdmin, access.PauseOn(e.Id, today) != null);
+                e.Email != null && owners.Contains(e.Email), e.IsAdmin, access.PauseOn(e.Id, today) != null, left);
         }).ToList();
     }
 

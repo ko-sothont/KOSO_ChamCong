@@ -13,7 +13,7 @@
     <div class="mhead">
         <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>
         <span class="sp"></span>
-        @if (Access.MeEmp() != null) { <button type="button" @onclick="OpenNew">+ Gửi đơn OT</button> }
+        @if (Access.MeEmp() != null && !Access.MeLeft()) { <button type="button" @onclick="OpenNew">+ Gửi đơn OT</button> }
     </div>
     <div class="otgrid">
         <div>
@@ -106,7 +106,7 @@
                 {
                     @* Closed month: payroll reads the frozen month_close_rows. *@
                     var s = cr.Row;
-                    <tr><td>@row.Emp.Name@if (s.Ed is { Count: > 0 }) {@(" ")<span class="edb" title="Admin đã điều chỉnh sau khi chốt">đã sửa</span>}@if (cr.Se.Count > 0) {@(" ")<span class="seb">NV đã sửa</span>if (adm) {@(" ")<button type="button" class="ghost" style="min-height:26px;padding:0 8px;font-size:12px" @onclick="() => MarkChecked(row.Emp.Id)">Đã kiểm tra</button>}}</td>
+                    <tr class="@(row.EmpState == "left" ? "eleft" : "")"><td>@row.Emp.Name@if (s.Ed is { Count: > 0 }) {@(" ")<span class="edb" title="Admin đã điều chỉnh sau khi chốt">đã sửa</span>}@if (cr.Se.Count > 0) {@(" ")<span class="seb">NV đã sửa</span>if (adm) {@(" ")<button type="button" class="ghost" style="min-height:26px;padding:0 8px;font-size:12px" @onclick="() => MarkChecked(row.Emp.Id)">Đã kiểm tra</button>}}</td>
                         <td class="@Ed(cr, "cong").Cls" title="@Ed(cr, "cong").Tip">@Fmt.Num(s.Cong)</td><td class="@Ed(cr, "paid").Cls" title="@Ed(cr, "paid").Tip"><b>@Fmt.Num(s.Paid)</b></td><td class="@Ed(cr, "hrs").Cls" title="@Ed(cr, "hrs").Tip">@Fmt.Num(s.Hrs)</td><td class="@Ed(cr, "otAll").Cls" title="@Ed(cr, "otAll").Tip">@Fmt.Num(s.OtAll)</td>
                         <td style="color:var(--amber)">@(s.OtWait > 0 ? Fmt.Num(s.OtWait) : "")</td><td class="@Ed(cr, "neg").Cls" title="@Ed(cr, "neg").Tip" style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td>
                         <td class="@Ed(cr, "otNet").Cls" title="@Ed(cr, "otNet").Tip" style="@(s.NetOt < 0 ? "color:#7b3fb0" : "")"><b>@(s.NetOt < 0 ? "−" + Fmt.Num(-s.NetOt) : Fmt.Num(s.NetOt))</b></td><td>@Fmt.Num(s.Conv)</td>
@@ -115,7 +115,7 @@
                 else
                 {
                     var s = row.Summary;
-                    <tr><td>@row.Emp.Name</td><td>@Fmt.Num(s.Cong)</td><td><b>@Fmt.Num(s.Paid)</b></td><td>@Fmt.Num(s.Hrs)</td><td>@Fmt.Num(s.OtAll)</td>
+                    <tr class="@(row.EmpState == "left" ? "eleft" : "")"><td>@row.Emp.Name</td><td>@Fmt.Num(s.Cong)</td><td><b>@Fmt.Num(s.Paid)</b></td><td>@Fmt.Num(s.Hrs)</td><td>@Fmt.Num(s.OtAll)</td>
                         <td style="color:var(--amber)">@(s.OtWait > 0 ? Fmt.Num(s.OtWait) : "")</td><td style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td>
                         <td><b>@Fmt.Num(s.OtNet)</b></td><td>@Fmt.Num(s.Conv)</td>@if (CL != null && adm) { <td><button type="button" class="ghost" style="min-height:30px;padding:0 10px;font-size:13px" @onclick="() => OpenCadj(row.Emp.Id)">Sửa</button></td> }</tr>
                 }

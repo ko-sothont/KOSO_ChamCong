@@ -109,6 +109,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
+        access.DemandActive();
         var me = access.MeEmp();
         if (f.EmployeeId == 0) f.EmployeeId = me ?? throw new InvalidOperationException("Chọn người nghỉ");
         access.Demand(f.EmployeeId == me || access.IsAdmin() || access.Manages(f.EmployeeId));
