@@ -10,9 +10,6 @@
     <PageHead Icon="leave" Title="Nghỉ phép" />
     <p class="sub">Chọn loại nghỉ từ danh mục, xem ngay số ngày còn lại. Đơn được duyệt sẽ tự ghi vào bảng công và báo lên Group Off.</p>
     <div class="lv3">
-        @if (Access.MeLeft()) { <div class="lcard"><h3>Tạo đơn nghỉ</h3><p class="sub">Bạn đã nghỉ việc, không tạo đơn mới được. Danh sách bên cạnh vẫn giữ các đơn cũ của bạn.</p></div> }
-        else
-        {
         <form id="lnew" class="lcard lf" @onsubmit="Send" @onsubmit:preventDefault><h3>Tạo đơn nghỉ</h3>
             <label>Người nghỉ<select @bind="_f.EmployeeId" @bind:after="() => Guard(Recalc)" required>
                 @if (_meEmp != null) { <option value="@_meEmp.Id">@_meEmp.Name (bạn)</option> }
@@ -68,7 +65,6 @@
             @if (Error != null) { <div class="err">@Error</div> }
             <button disabled="@string.IsNullOrWhiteSpace(_f.Reason)" title="@(string.IsNullOrWhiteSpace(_f.Reason) ? "Nhập lý do nghỉ để gửi đơn" : null)">Gửi đơn</button>
         </form>
-        }
 
         <div class="lcard"><h3>Đơn nghỉ</h3>
             <div class="ltabs">

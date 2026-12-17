@@ -86,7 +86,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
-        var me = access.ActingEmp();
+        var me = access.MeEmp() ?? throw new UnauthorizedAccessException("Bạn chưa được liên kết với nhân viên nào");
         var today = access.Clock.Today;
         var now = access.Clock.TimeOfDay;
         var r = await db.Attendance.FirstOrDefaultAsync(a => a.EmployeeId == me && a.WorkDate == today);
@@ -160,7 +160,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
-        var me = access.ActingEmp();
+        var me = access.MeEmp() ?? throw new UnauthorizedAccessException("Bạn chưa được liên kết với nhân viên nào");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do đi trễ");
         if (approverId != null && LateChoices(me).All(c => c.EmpId != approverId))
             throw new InvalidOperationException("Người duyệt không hợp lệ");
@@ -280,7 +280,6 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
-        access.DemandActive();
         var me = access.MeEmp();
         var self = empId == me;
         access.Demand(self || access.IsAdmin(), "Bạn chỉ sửa được giờ của chính mình. Sửa giờ nhân viên khác do Admin làm");

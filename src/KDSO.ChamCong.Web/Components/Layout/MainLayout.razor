@@ -41,10 +41,6 @@
         </div>
     </header>
     <SectionOutlet SectionName="top-extra" />
-    @if (_ready && Access.MeLeft())
-    {
-        <div class="lwarn" role="status" style="margin:10px auto;max-width:1200px">Bạn đã nghỉ việc@(Access.Emp(Access.MeEmp())?.LeftOn is { } lo ? " (ngày làm cuối " + lo.ToString("dd/MM/yyyy") + ")" : ""). Tài khoản vẫn đăng nhập được để <b>xem lại lịch sử</b> chấm công, đơn nghỉ, tăng ca của bạn; không chấm công hay gửi đơn mới được nữa.</div>
-    }
 
     @if (_ready)
     {

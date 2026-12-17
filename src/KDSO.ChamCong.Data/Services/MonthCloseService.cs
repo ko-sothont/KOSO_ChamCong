@@ -408,7 +408,6 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
-        access.DemandActive();
         var me = Me ?? throw new UnauthorizedAccessException("Tài khoản của bạn chưa liên kết với hồ sơ nhân viên nên chưa gửi được bảng công.");
         if ((await access.SubStateAsync(me, ym)).St != "open") throw new InvalidOperationException("Bảng công tháng này không ở kỳ gửi");
         if (!checkedOk) throw new InvalidOperationException("Hãy tick xác nhận đã kiểm tra bảng công");
@@ -454,7 +453,6 @@ public sealed class MonthCloseService(AppDbContext db, AccessService access, Att
     {
         await access.LoadAsync();
         db.ChangeTracker.Clear();
-        access.DemandActive();
         var me = Me ?? throw new UnauthorizedAccessException("Chỉ người làm OT mới nhắc được");
         var a = await db.Attendance.Include(x => x.Ot).FirstOrDefaultAsync(x => x.EmployeeId == me && x.WorkDate == day.Date);
         var o = a?.Ot ?? throw new InvalidOperationException("Không tìm thấy đơn OT");

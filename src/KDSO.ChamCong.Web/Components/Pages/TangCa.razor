@@ -13,7 +13,7 @@
     <div class="mhead">
         <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>
         <span class="sp"></span>
-        @if (Access.MeEmp() != null && !Access.MeLeft()) { <button type="button" @onclick="OpenNew">+ Gửi đơn OT</button> }
+        @if (Access.MeEmp() != null) { <button type="button" @onclick="OpenNew">+ Gửi đơn OT</button> }
     </div>
     <div class="otgrid">
         <div>

@@ -284,7 +284,7 @@ public sealed class ProjectService(AppDbContext db, AccessService access, Attend
     }
 
     /// <summary>Reference mine(): Admin or the employee edits the allocation (schema policy on time_allocations).</summary>
-    public bool CanAllocate(int empId) => access.IsAdmin() || !access.MeLeft() && access.MeEmp() == empId;
+    public bool CanAllocate(int empId) => access.IsAdmin() || access.MeEmp() == empId;
 
     /// <summary>
     /// Replaces the allocation of a day. Rows with 0 hours are dropped; when rows remain their total must equal

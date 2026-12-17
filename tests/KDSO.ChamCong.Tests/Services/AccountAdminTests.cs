@@ -109,7 +109,7 @@ public sealed class AccountAdminTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Left_employee_signs_in_read_only_and_sees_only_own_history()
+    public async Task Left_employee_is_locked_and_cannot_sign_in()
     {
         var today = new VnClock(_time).Today; // 2026-12-11
         await using (var db = Db())
@@ -117,38 +117,22 @@ public sealed class AccountAdminTests : IAsyncLifetime
             var e = await db.Employees.FindAsync(E("NV002"));
             e!.LeftOn = today.AddDays(-1);
             e.LeftKind = "TN";
-            e.IsAdmin = true; // admin rights end with the job
             db.Attendance.Add(new Attendance { EmployeeId = e.Id, WorkDate = today.AddDays(-2), CheckIn = new(8, 0, 0), CheckOut = new(17, 30, 0) });
             await db.SaveChangesAsync();
         }
         await using (var db = Db()) Assert.Equal(1, await EmployeeService.LockLeftAsync(db, today));
         await using (var db = Db()) Assert.Equal(UserStatus.Locked, (await db.Employees.FindAsync(E("NV002")))!.Status);
 
-        // DECISIONS 46: the account is not locked.
-        Assert.Equal(LoginCheck.Ok, await As("NV001").CheckAsync("nv002@demo.local"));
         var me = new AccessService(Db(), new User("nv002@demo.local"), new VnClock(_time));
         await me.LoadAsync();
-        Assert.Equal(E("NV002"), me.MeEmp());
-        Assert.True(me.MeLeft());
-        Assert.False(me.IsAdmin());
-        Assert.False(me.IsMember());
-        Assert.True(me.CanViewEmp(E("NV002")));
-        Assert.False(me.CanViewEmp(E("NV001")));
+        Assert.Null(me.MeEmp());
 
-        // Own history is readable, nothing can be written.
-        var mine = await new AttendanceService(Db(), me, new ChangeNotifier()).GetMonthAsync("2026-12");
-        Assert.Equal(E("NV002"), mine.Rows.Single().Emp.Id);
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new AttendanceService(Db(), me, new ChangeNotifier()).PunchAsync());
-        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => new AttendanceService(Db(), me, new ChangeNotifier()).SubmitLateAsync("kẹt xe"));
-
-        // History stays: the admin still sees the day on Bảng công, row marked left.
+        // History stays: the admin still sees the day on Bảng công.
         var admin = new AccessService(Db(), new User("nv001@demo.local"), new VnClock(_time));
         var grid = await new AttendanceService(Db(), admin, new ChangeNotifier()).GetMonthAsync("2026-12", E("NV002"));
-        Assert.Equal("left", grid.Rows.Single().EmpState);
         Assert.Equal(new TimeSpan(8, 0, 0), grid.Rows.Single().Cells.Single(c => c.Day == today.AddDays(-2)).Rec?.CheckIn);
-        var acc = (await As("NV001").AccountsAsync()).Single(r => r.EmpId == E("NV002"));
-        Assert.Equal(AccountState.Active, acc.State);
-        Assert.True(acc.Left);
+        Assert.Equal("left", grid.Rows.Single().EmpState); // DECISIONS 46: row shown faded
+        Assert.Equal(LoginCheck.Left, await As("NV001").CheckAsync("nv002@demo.local"));
     }
 
     [Fact]
@@ -181,8 +165,8 @@ public sealed class AccountAdminTests : IAsyncLifetime
         Assert.True(admin.IsLeft(E("NV003")));
         Assert.False(admin.IsLeft(E("NV003"), new VnClock(_time).Today.AddDays(-30))); // history days still count
         var row = (await As("NV001").AccountsAsync()).Single(r => r.EmpId == E("NV003"));
-        Assert.Equal(AccountState.NoCode, row.State); // DECISIONS 46: the account itself is not locked
-        Assert.True(row.Left);
+        Assert.Equal(AccountState.Left, row.State);
+        Assert.True(row.Left); // DECISIONS 46: row shown faded
     }
 
     [Fact]
