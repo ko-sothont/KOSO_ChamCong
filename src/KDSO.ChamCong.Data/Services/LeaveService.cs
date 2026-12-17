@@ -20,6 +20,12 @@ public sealed class LeaveForm
 
 public sealed record Choice(int EmpId, string Name, string As);
 
+/// <summary>Annual leave of one year: Left = Quota − Used (approved); Pending is waiting for approval.</summary>
+public sealed record AnnualBalance(decimal Quota, decimal Used, decimal Pending)
+{
+    public decimal Left => Quota - Used;
+}
+
 /// <summary>One line of a leave request history (reference lHist): Kind c/o/n/w.</summary>
 public sealed record HistStep(string Kind, string Label, string Who, DateTimeOffset? At);
 
@@ -56,14 +62,38 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
             .Select(x => x with { Name = access.Emp(x.EmpId)!.Name }).ToList();
     }
 
-    public async Task<decimal> AnnualLeftAsync(int empId, int year)
+    public async Task<decimal> AnnualLeftAsync(int empId, int year) => (await AnnualBalanceAsync(empId, year)).Left;
+
+    /// <summary>Reference balOf: quota, approved days (Used) and waiting days (Pending) of annual leave in a year.</summary>
+    public async Task<AnnualBalance> AnnualBalanceAsync(int empId, int year)
     {
         var s = await db.CompanySettings.AsNoTracking().FirstAsync();
         var from = new DateTime(year, 1, 1);
         var to = new DateTime(year, 12, 31);
-        var used = await db.LeaveRequests.Where(l => l.EmployeeId == empId && l.TypeCode == "P" && l.Status == "ok" && l.FromDate >= from && l.FromDate <= to)
-            .SumAsync(l => (decimal?)l.Days) ?? 0;
-        return s.AnnualLeaveDays - used;
+        var rows = await db.LeaveRequests.AsNoTracking()
+            .Where(l => l.EmployeeId == empId && l.TypeCode == "P" && (l.Status == "ok" || l.Status == "wait") && l.FromDate >= from && l.FromDate <= to)
+            .GroupBy(l => l.Status).Select(g => new { g.Key, Days = g.Sum(l => l.Days) }).ToListAsync();
+        return new AnnualBalance(s.AnnualLeaveDays,
+            rows.FirstOrDefault(r => r.Key == "ok")?.Days ?? 0,
+            rows.FirstOrDefault(r => r.Key == "wait")?.Days ?? 0);
+    }
+
+    /// <summary>Company rule: a leave must be filed at least <see cref="NoticeDays"/> working days ahead
+    /// (working days after today, up to and including the first day off). Only a warning, the request still goes.</summary>
+    public const int NoticeDays = 2;
+
+    public static bool IsLateNotice(DateTime today, DateTime from, Func<DateTime, bool> isWorkDay)
+    {
+        var n = 0;
+        for (var d = today.Date.AddDays(1); d <= from.Date && n < NoticeDays; d = d.AddDays(1))
+            if (isWorkDay(d)) n++;
+        return n < NoticeDays;
+    }
+
+    public async Task<bool> IsLateNoticeAsync(DateTime from)
+    {
+        var ctx = await att.RuleContextAsync();
+        return IsLateNotice(ctx.Today, from, d => AttendanceRules.LeaveDays(d, d, "full", ctx).Sum(x => x.W) > 0);
     }
 
     public async Task<decimal> CountDaysAsync(DateTime from, DateTime to, string part)
@@ -98,7 +128,7 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
             hours = AttendanceRules.NegRange(f.From.Date, ft.ToTimeSpan(), tt.ToTimeSpan(), await att.RuleContextAsync());
             if (hours <= 0) throw new InvalidOperationException("Khoảng giờ đã chọn không nằm trong giờ làm của ca");
         }
-        if (type.NeedNote && string.IsNullOrWhiteSpace(f.Reason)) throw new InvalidOperationException("Loại nghỉ này cần ghi rõ nội dung");
+        if (string.IsNullOrWhiteSpace(f.Reason)) throw new InvalidOperationException("Nhập lý do nghỉ");
         var days = hours ?? await CountDaysAsync(f.From, f.To, part);
         if (days <= 0) throw new InvalidOperationException("Khoảng ngày đã chọn không có ngày làm việc");
         if (type.MaxDays is { } mx && days > mx) throw new InvalidOperationException($"{type.Name}: tối đa {Fmt.Num(mx)} ngày mỗi lần");

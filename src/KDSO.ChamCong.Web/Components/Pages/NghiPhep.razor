@@ -32,14 +32,38 @@
             <div class="row"><label>Từ ngày<input type="date" @bind="_f.From" @bind:after="() => Guard(Recalc)" required /></label><label>Đến ngày<input type="date" @bind="_f.To" @bind:after="() => Guard(Recalc)" required /></label></div>
             <div class="row" hidden="@(_f.Part != "hours")"><label>Nghỉ từ giờ<input type="time" @bind="_f.FromTime" @bind:after="() => Guard(Recalc)" /></label><label>Đến giờ<input type="time" @bind="_f.ToTime" @bind:after="() => Guard(Recalc)" /></label></div>
             @if (_type?.Hint != null) { <div class="lhint">@_type.Hint</div> }
-            <label hidden="@(!(_type?.NeedNote ?? false) && _f.TypeCode != "R")">Nội dung<textarea @bind="_f.Reason" rows="3" maxlength="300" placeholder="Ghi rõ lý do nghỉ"></textarea></label>
+            <label>Lý do<textarea @bind="_f.Reason" @bind:event="oninput" rows="3" maxlength="300" placeholder="Ghi rõ lý do nghỉ" required></textarea></label>
             <label>Người duyệt<select @bind="_f.ApproverId">
                 @if (_approvers.Count == 0) { <option value="">Admin cao nhất duyệt</option> }
                 @foreach (var a in _approvers) { <option value="@a.EmpId">@a.Name · @a.As</option> }
             </select></label>
-            <div class="bal">@if (_f.Part == "hours") {<span>Số giờ nghỉ điều chỉnh: <b>@Fmt.Num(_days)</b> giờ <small style="color:var(--mute)">(đã trừ giờ nghỉ trưa)</small></span>} else {<span>Số ngày nghỉ: <b>@Fmt.Num(_days)</b></span>}@if (_f.TypeCode == "P") {<span> · Phép năm còn <b>@Fmt.Num(_left)</b> ngày</span>}</div>
+            <div class="bal">
+                @if (_f.TypeCode == "P" && _bal != null)
+                {
+                    var after = _bal.Left - _bal.Pending - _days;
+                    var tot = Math.Max(Math.Max(_bal.Quota, _bal.Used + _bal.Pending + _days), 1);
+                    string Pc(decimal x) => (Math.Max(0, x) / tot * 100).ToString("0.#", System.Globalization.CultureInfo.InvariantCulture) + "%";
+                    <div style="font-size:13px;color:var(--mute)">Phép năm @_f.From.Year của @(Access.Emp(_f.EmployeeId)?.Name)</div>
+                    <div class="big"><b class="@(after < 0 ? "neg" : "")">@Fmt.Num(_bal.Left)</b><span>ngày còn lại / quỹ @Fmt.Num(_bal.Quota) ngày</span></div>
+                    <div class="bbar"><i class="u" style="width:@Pc(_bal.Used)"></i><i class="w" style="width:@Pc(_bal.Pending)"></i><i class="@(after < 0 ? "x" : "n")" style="width:@Pc(_days)"></i></div>
+                    <div class="blg"><span><i style="background:var(--mute)"></i>Đã dùng @Fmt.Num(_bal.Used)</span>@if (_bal.Pending > 0) {<span><i style="background:var(--amber)"></i>Đơn chờ duyệt @Fmt.Num(_bal.Pending)</span>}<span><i style="background:var(--blue)"></i>Đơn này @Fmt.Num(_days)</span></div>
+                    <div class="blg">Sau đơn này còn&nbsp;<b style="color:@(after < 0 ? "var(--red)" : "var(--ink)")">@Fmt.Num(after)</b>&nbsp;ngày</div>
+                    @if (after < 0) { <div class="lwarn">Vượt quỹ phép @Fmt.Num(-after) ngày. Đơn vẫn gửi được nhưng người duyệt sẽ thấy cảnh báo.</div> }
+                }
+                else if (_f.Part == "hours")
+                {
+                    <div class="big"><b>@Fmt.Num(_days)</b><span>giờ nghỉ điều chỉnh <small style="color:var(--mute)">(đã trừ giờ nghỉ trưa)</small></span></div>
+                }
+                else
+                {
+                    <div class="big"><b>@Fmt.Num(_days)</b><span>ngày @(_type?.Name)</span></div>
+                    <div class="blg"><span>Không trừ quỹ phép</span></div>
+                }
+                @if (_days <= 0) { <div class="lwarn">Khoảng ngày này không có ngày làm việc nào.</div> }
+                @if (_late) { <div class="lwarn">⚠ Nộp trễ: quy định báo trước @LeaveService.NoticeDays ngày làm việc.</div> }
+            </div>
             @if (Error != null) { <div class="err">@Error</div> }
-            <button>Gửi đơn</button>
+            <button disabled="@string.IsNullOrWhiteSpace(_f.Reason)" title="@(string.IsNullOrWhiteSpace(_f.Reason) ? "Nhập lý do nghỉ để gửi đơn" : null)">Gửi đơn</button>
         </form>
 
         <div class="lcard"><h3>Đơn nghỉ</h3>
@@ -115,7 +139,9 @@
     private List<LeaveType> _types = [], _allTypes = [];
     private LeaveType? _type;
     private IReadOnlyList<Choice> _approvers = [];
-    private decimal _days, _left;
+    private decimal _days;
+    private AnnualBalance? _bal;
+    private bool _late;
     private string _tab = "wait";
     private IReadOnlyList<LeaveRequest> _list = [];
     private IReadOnlyList<OffMsg> _feed = [];
@@ -190,8 +216,10 @@
         {
             _approvers = await Leave.ApproverChoicesAsync(_f.EmployeeId);
             if (_approvers.All(a => a.EmpId != _f.ApproverId)) _f.ApproverId = _approvers.FirstOrDefault()?.EmpId;
-            _left = await Leave.AnnualLeftAsync(_f.EmployeeId, _f.From.Year);
+            _bal = await Leave.AnnualBalanceAsync(_f.EmployeeId, _f.From.Year);
         }
+        // Late notice applies to annual leave (the screenshot's rule); same-day adjustment or sick leave cannot be filed ahead.
+        _late = _f.TypeCode == "P" && await Leave.IsLateNoticeAsync(_f.From);
     }
 
     private async Task Send()

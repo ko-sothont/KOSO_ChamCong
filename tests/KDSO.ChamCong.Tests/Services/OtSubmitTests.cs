@@ -70,6 +70,53 @@ public sealed class OtSubmitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Leave_without_reason_is_refused()
+    {
+        var access = new AccessService(Db(), new User("nv003@t.local"), new VnClock(_time));
+        var notifier = new ChangeNotifier();
+        var leave = new LeaveService(Db(), access, new AttendanceService(Db(), access, notifier), notifier);
+        var day = new DateTime(2026, 12, 21);
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            leave.SubmitAsync(new LeaveForm { TypeCode = "P", From = day, To = day, Reason = "   " }));
+        Assert.Equal("Nhập lý do nghỉ", ex.Message);
+        Assert.False(Db().LeaveRequests.Any());
+    }
+
+    [Fact]
+    public async Task Annual_balance_splits_used_and_pending()
+    {
+        LeaveService Svc(string emp)
+        {
+            var access = new AccessService(Db(), new User(emp.ToLowerInvariant() + "@t.local"), new VnClock(_time));
+            var notifier = new ChangeNotifier();
+            return new LeaveService(Db(), access, new AttendanceService(Db(), access, notifier), notifier);
+        }
+        // 21/12/2026 is a Monday: one approved day, then two waiting days.
+        var ok = await Svc("NV003").SubmitAsync(new LeaveForm { TypeCode = "P", From = new(2026, 12, 21), To = new(2026, 12, 21), Reason = "việc nhà" });
+        await Svc("NV002").ApproveAsync(ok);
+        await Svc("NV003").SubmitAsync(new LeaveForm { TypeCode = "P", From = new(2026, 12, 22), To = new(2026, 12, 23), Reason = "về quê" });
+
+        var b = await Svc("NV003").AnnualBalanceAsync(E("NV003"), 2026);
+        Assert.Equal(12m, b.Quota);
+        Assert.Equal(1m, b.Used);
+        Assert.Equal(2m, b.Pending);
+        Assert.Equal(11m, b.Left);
+    }
+
+    [Fact]
+    public void Late_notice_needs_two_working_days_ahead()
+    {
+        // Wednesday 16/12/2026: Thu 17 and Fri 18 are the two working days, so Fri is on time, Thu is late.
+        var today = new DateTime(2026, 12, 16);
+        bool Work(DateTime d) => d.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday);
+        Assert.True(LeaveService.IsLateNotice(today, new(2026, 12, 17), Work));
+        Assert.False(LeaveService.IsLateNotice(today, new(2026, 12, 18), Work));
+        // Friday 18/12 → Monday 21 has only one working day ahead; Tuesday 22 has two.
+        Assert.True(LeaveService.IsLateNotice(new(2026, 12, 18), new(2026, 12, 21), Work));
+        Assert.False(LeaveService.IsLateNotice(new(2026, 12, 18), new(2026, 12, 22), Work));
+    }
+
+    [Fact]
     public async Task Adjustment_leave_by_time_range_counts_those_hours()
     {
         LeaveService Svc(string emp)
