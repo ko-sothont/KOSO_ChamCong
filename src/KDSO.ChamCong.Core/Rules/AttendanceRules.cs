@@ -257,6 +257,11 @@ public static class AttendanceRules
         return p;
     }
 
+    /// <summary>H âm tuần (DECISIONS 44): late minutes still not made up in the week of <paramref name="ds"/>
+    /// (Monday–Sunday, same month), in hours. Back to 0 once the week's extra time covers them; never carried over.</summary>
+    public static decimal WeekNeg(Func<DateTime, DayInput?> recOf, DateTime ds, RuleContext ctx) =>
+        WeekSegment(ds).Sum(d => CalcW(recOf, d, ctx)?.Late ?? 0) / 60m;
+
     /// <summary>calc plus week make-up of late minutes.</summary>
     public static DayResult? CalcW(Func<DateTime, DayInput?> recOf, DateTime ds, RuleContext ctx)
     {

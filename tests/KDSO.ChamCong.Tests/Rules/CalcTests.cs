@@ -49,6 +49,19 @@ public class CalcTests
     }
 
     [Fact]
+    public void Week_negative_hours_show_late_not_yet_made_up()
+    {
+        // Mon 07/12/2026: in 08:15, out 17:30 → 15′ owed this week = 0,25 h.
+        var late = Recs(("2026-12-07", Rec("08:15", "17:30")));
+        Assert.Equal(0.25m, AttendanceRules.WeekNeg(late, D("2026-12-09"), Ctx()));
+        // Wed 09/12 stays until 17:45 → the 15′ is made up, the week is back to 0.
+        var madeUp = Recs(("2026-12-07", Rec("08:15", "17:30")), ("2026-12-09", Rec("08:00", "17:45")));
+        Assert.Equal(0m, AttendanceRules.WeekNeg(madeUp, D("2026-12-09"), Ctx()));
+        // Only the week counts: last week's debt is not carried into Mon 14/12.
+        Assert.Equal(0m, AttendanceRules.WeekNeg(late, D("2026-12-14"), Ctx()));
+    }
+
+    [Fact]
     public void A5_week_makeup()
     {
         var recs = Recs(("2026-11-02", Rec("08:20", "17:30")), ("2026-11-04", Rec("08:00", "17:50")));

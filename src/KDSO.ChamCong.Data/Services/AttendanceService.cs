@@ -24,6 +24,8 @@ public sealed class GridRow
     public string EmpState { get; init; } = "active";
     public IReadOnlyList<DayCell> Cells { get; init; } = [];
     public MonthSummary Summary { get; init; } = null!;
+    /// <summary>H âm tuần: hours of late not yet made up in <see cref="MonthGrid.WeekDays"/>.</summary>
+    public decimal WeekNeg { get; init; }
 }
 
 public sealed class MonthGrid
@@ -33,6 +35,8 @@ public sealed class MonthGrid
     public decimal StdDays { get; init; }
     public IReadOnlyList<GridRow> Rows { get; init; } = [];
     public bool AnyNegativeType { get; init; }
+    /// <summary>The week shown in the H âm tuần column: this week in the current month, else the month's last week.</summary>
+    public IReadOnlyList<DateTime> WeekDays { get; init; } = [];
     public RuleContext Ctx { get; init; } = null!;
 }
 
@@ -369,6 +373,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         var days = AttendanceRules.MonthDays(y, m);
         var first = days[0];
         var last = days[^1];
+        var weekAnchor = ctx.Today >= first && ctx.Today <= last ? ctx.Today : last;
         var monthStart = first.ToString("yyyy-MM-dd");
         var emps = access.VisibleEmployees()
             .Where(e => empId == null || e.Id == empId)
@@ -435,11 +440,12 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
             {
                 Emp = e, EmpState = EmpState(e), Cells = cells,
                 Summary = AttendanceRules.Summary(RecOf, days, d => OffWhy(e.Id, d), ctx),
+                WeekNeg = AttendanceRules.WeekNeg(RecOf, weekAnchor, ctx),
             });
         }
         return new MonthGrid
         {
-            Ym = ym, Days = days, Rows = rows, Ctx = ctx,
+            Ym = ym, Days = days, Rows = rows, Ctx = ctx, WeekDays = AttendanceRules.WeekSegment(weekAnchor),
             StdDays = days.Sum(d => AttendanceRules.Shift(d, ctx)?.Weight ?? 0),
             AnyNegativeType = lt.Values.Any(t => t.Negative),
         };

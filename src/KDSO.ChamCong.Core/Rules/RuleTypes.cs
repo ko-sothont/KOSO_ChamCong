@@ -146,6 +146,8 @@ public static class Fmt
     /// <summary>Reference num(): round to 1 decimal, Vietnamese format (comma).</summary>
     public static string Num(decimal x) => (Math.Floor(x * 10m + 0.5m) / 10m).ToString("#,0.#", Vi);
 
+    /// <summary>Hours with up to 2 decimals (15′ = 0,25).</summary>
+    public static string Num2(decimal x) => Math.Round(x, 2, MidpointRounding.AwayFromZero).ToString("#,0.##", Vi);
     public static string Hm(int minutes) => $"{minutes / 60:00}:{minutes % 60:00}";
     public static string Hm(TimeSpan? t) => t is { } v ? $"{(int)v.TotalHours:00}:{v.Minutes:00}" : "";
     public static string Ym(DateTime d) => d.ToString("yyyy-MM", CultureInfo.InvariantCulture);
