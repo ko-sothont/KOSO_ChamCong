@@ -103,22 +103,16 @@
                     <div class="empty">Chưa có thông báo nào. Khi đơn nghỉ được duyệt, thông báo sẽ hiện ở đây.</div>
                 }
                 @{
-                    // Reference: months of this year (and later) open as folders; earlier years fold into "Năm y".
+                    // Months grouped by year; see the fold below.
                     var cur = new DateTime(Access.Clock.Today.Year, Access.Clock.Today.Month, 1);
                     var months = _feed.GroupBy(x => x.Month).OrderByDescending(g => g.Key).ToList();
                 }
                 @foreach (var y in months.GroupBy(g => g.Key.Year))
                 {
-                    if (y.Key >= cur.Year)
-                    {
-                        foreach (var g in y) { @Month(g.Key, g.ToList(), cur) }
-                    }
-                    else
-                    {
-                        <details class="fyr"><summary>Năm @y.Key <small>@y.Sum(g => g.Count()) thông báo</small></summary>
-                            @foreach (var g in y) { @Month(g.Key, g.ToList(), cur) }
-                        </details>
-                    }
+                    @* Every year folds ("Năm y", this year open), months fold inside (this month open). *@
+                    <details class="fyr" open="@(y.Key >= cur.Year)"><summary>Năm @y.Key <small>@y.Sum(g => g.Count()) thông báo</small></summary>
+                        @foreach (var g in y) { @Month(g.Key, g.ToList(), cur) }
+                    </details>
                 }
             </div>
         </aside>
