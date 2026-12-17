@@ -63,7 +63,7 @@
             @if (si.St == "open")
             {
                 <label class="subok"><input type="checkbox" @bind="_ck" /> Tôi đã kiểm tra, bảng công tháng @Lbl là đúng</label>
-                <button type="button" disabled="@(notRem > 0)" @onclick="() => OnSubmit.InvokeAsync(_ck)">@(notRem > 0 ? $"Hãy nhắc duyệt {notRem} lượt OT trước khi gửi" : $"Gửi bảng công tháng {Lbl}")</button>
+                <button type="button" disabled="@(notRem > 0)" @onclick="() => OnSubmit.InvokeAsync(_ck)">@(notRem > 0 ? $"Hãy nhắc duyệt {notRem} lượt OT trước khi chốt" : $"Chốt giờ công tháng {Lbl}")</button>
                 @if (P.Count > 0 && notRem == 0)
                 {
                     <p class="sub" style="margin:0;font-size:13.5px">OT chưa duyệt vẫn chờ người duyệt sau khi gửi; chỉ phần đã duyệt được tính lương.</p>

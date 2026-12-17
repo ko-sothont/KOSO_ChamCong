@@ -13,6 +13,7 @@
     <div class="mhead">
         <button class="ghost" aria-label="Tháng trước" @onclick="() => Move(-1)">‹</button><span class="t">Tháng @_month.Month/@_month.Year</span><button class="ghost" aria-label="Tháng sau" @onclick="() => Move(1)">›</button>
         <span class="sp"></span>
+        @if (Access.IsAdmin() && _grid != null) { <button type="button" class="ghost" @onclick="ExportExcel">Xuất Excel</button> }
     </div>
     @if (_close != null)
     {
@@ -391,10 +392,20 @@
     /// <summary>Reference fT on a "yyyy-MM-dd HH:mm" stamp.</summary>
     private static string At(string stamp) => stamp.Length >= 16 ? $"{stamp[11..16]} · {stamp[8..10]}/{stamp[5..7]}" : stamp;
 
+    private async Task ExportExcel()
+    {
+        if (_grid == null || !Access.IsAdmin()) return;
+        var closed = _close?.Rows.ToDictionary(kv => kv.Key, kv => kv.Value.Row);
+        var bytes = TimesheetExcel.Build(_grid, closed, _month);
+        await JS.InvokeVoidAsync("kd.downloadB64", $"bang-cong-{_month:yyyy-MM}.xlsx", Convert.ToBase64String(bytes),
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        Toaster?.Show($"Đã xuất bảng công tháng {_month.Month}/{_month.Year} ra Excel");
+    }
+
     private Task SubmitMonth(bool ok)
     {
         var ym = Fmt.Ym(_month);
-        return Run(() => Close.SubmitAsync(ym, ok), $"Đã gửi bảng công tháng {_month.Month}/{_month.Year}");
+        return Run(() => Close.SubmitAsync(ym, ok), $"Đã chốt giờ công tháng {_month.Month}/{_month.Year}");
     }
 
     private async Task RemindOt(DateTime day)
