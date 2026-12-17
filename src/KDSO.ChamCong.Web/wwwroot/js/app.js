@@ -1,5 +1,6 @@
 // Small helpers for native <dialog> and the header clock.
 window.kd = {
+  onceToday: (key) => { try { if (localStorage.getItem(key)) return false; localStorage.setItem(key, "1"); } catch { } return true; },
   show: (id) => { const d = document.getElementById(id); if (d && !d.open) d.showModal(); },
   close: (id) => { const d = document.getElementById(id); if (d && d.open) d.close(); },
   // Scrolls to an element that may appear only after the next page renders (tries for ~4s).

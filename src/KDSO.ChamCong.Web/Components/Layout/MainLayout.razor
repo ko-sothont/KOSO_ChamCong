@@ -6,6 +6,7 @@
 @inject IJSRuntime JS
 @inject NavigationManager Nav
 @inject ExternalAccess Ext
+@inject AttendanceService Att
 
 <Toaster>
     <header class="hdr">
@@ -57,6 +58,14 @@
         </div>
         <div class="btns"><button type="button" class="ghost" @onclick="MarkRead">Đánh dấu đã đọc</button><button>Đóng</button></div>
     </form></dialog>
+    @if (_wn is { } wn)
+    {
+        <dialog id="wndlg"><form method="dialog"><h3>Giờ âm tuần</h3>
+            <p style="margin:0 0 6px;font-size:16px">@AttendanceService.WeekNegWarnText(wn)</p>
+            <p class="sub" style="margin:0">Hôm nay là ngày làm cuối của tuần. Ở lại sau giờ ra ca để bù.</p>
+            <div class="btns"><button type="button" class="ghost" @onclick="WnGo">Xem Bảng công</button><button>Đã hiểu</button></div>
+        </form></dialog>
+    }
 </Toaster>
 
 <div id="blazor-error-ui" data-nosnippet>
@@ -72,6 +81,17 @@
     private string? _email;
     private bool _ready;
     private IReadOnlyList<Notification> _notes = [];
+    private decimal? _wn;
+    private bool _wnDone;
+
+    /// <summary>DECISIONS 51: on the week's last working day, pop up the H âm tuần still owed, once a day per browser.</summary>
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_wnDone || _wn == null) return;
+        _wnDone = true;
+        if (await JS.InvokeAsync<bool>("kd.onceToday", "kd-wn-" + Access.Clock.Today.ToString("yyyy-MM-dd") + "-" + Access.MeEmp()))
+            await JS.InvokeVoidAsync("kd.show", "wndlg");
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -83,6 +103,7 @@
         _email = Access.Email;
         Nav.LocationChanged += OnNav;
         _unread = await Feed.UnreadAsync();
+        _wn = await Att.MyWeekNegWarnAsync();
         _ready = true;
         Notifier.Changed += OnChanged;
     }
@@ -119,6 +140,12 @@
         n.Kind == "late" && (n.Text.EndsWith("chờ Admin duyệt") || n.Text.EndsWith(AttendanceService.LateNoteSuffix)) ? ("/#duyet-di-tre", "Mở để duyệt")
         : n.Kind == "ot" && n.Text.EndsWith(", chờ bạn duyệt") ? ("/tang-ca", "Mở để duyệt")
         : n.Kind == "weekneg" ? ("/bang-cong", "Xem Bảng công") : null;
+
+    private async Task WnGo()
+    {
+        await JS.InvokeVoidAsync("kd.close", "wndlg");
+        Nav.NavigateTo("/bang-cong");
+    }
 
     private async Task GoNote(string url)
     {

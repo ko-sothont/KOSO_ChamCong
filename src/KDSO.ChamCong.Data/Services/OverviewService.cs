@@ -307,7 +307,7 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
         }
         // DECISIONS 51: last working day of the week with H âm tuần left.
         if (AttendanceRules.IsWeekNegWarnDay(today, ctx) && (await AttendanceService.WeekNegOfAsync(db, ctx, [id])).TryGetValue(id, out var wn))
-            list.Add(new TodoItem($"Giờ âm tuần của bạn vẫn còn {Fmt.Num2(wn)} giờ.", " Hôm nay là ngày làm cuối của tuần: không bù thì tuần sau sẽ không được bù (chuyển vào Giờ âm).", "Xem Bảng công", "/bang-cong"));
+            list.Add(new TodoItem($"Giờ âm tuần này bạn còn {Fmt.Num2(wn)} giờ, bạn phải bù {(int)Math.Round(wn * 60)} phút.", " Tuần sau sẽ không bù được.", "Xem Bảng công", "/bang-cong"));
         if (myPending > 0)
             list.Add(new TodoItem($"{myPending} lượt OT của bạn chưa được duyệt.", " Hãy nhắc người duyệt.", "Mở Bảng công tháng", "/bang-cong"));
 

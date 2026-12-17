@@ -1,9 +1,11 @@
+using System.Security.Claims;
 using KDSO.ChamCong.Core.Entities;
 using KDSO.ChamCong.Core.Rules;
 using KDSO.ChamCong.Data;
 using KDSO.ChamCong.Data.Seed;
 using KDSO.ChamCong.Data.Services;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Time.Testing;
 using static KDSO.ChamCong.Tests.TestIds;
 
 namespace KDSO.ChamCong.Tests.Services;
@@ -56,8 +58,33 @@ public sealed class WeekNegReminderTests : IAsyncLifetime
             var n = await db.Notifications.SingleAsync();
             Assert.Equal(E("NV003"), n.ToEmp);
             Assert.Equal("weekneg", n.Kind);
-            Assert.Contains("0,5 giờ", n.Text);
-            Assert.Contains("tuần sau sẽ không được bù", n.Text);
+            Assert.Equal(AttendanceService.WeekNegWarnText(0.5m), n.Text);
         }
+    }
+
+    [Fact]
+    public void Warning_text_says_how_many_minutes_to_make_up()
+    {
+        Assert.Equal("Giờ âm tuần này bạn còn 0,5 giờ, bạn phải bù 30 phút. Tuần sau sẽ không bù được (số giờ này sẽ chuyển vào Giờ âm).",
+            AttendanceService.WeekNegWarnText(0.5m));
+        Assert.Contains("bạn phải bù 20 phút", AttendanceService.WeekNegWarnText(1m / 3m));
+    }
+
+    private sealed class User(string email) : IUserContext
+    {
+        public Task<ClaimsPrincipal> GetUserAsync() => Task.FromResult(new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim(ClaimTypes.Email, email), new Claim(ClaimTypes.Name, email)], "test")));
+    }
+
+    private AttendanceService As(string email, DateTimeOffset now) =>
+        new(Db(), new AccessService(Db(), new User(email), new VnClock(new FakeTimeProvider(now))), new ChangeNotifier());
+
+    [Fact]
+    public async Task Login_popup_on_the_warn_day_shows_my_week_negative_hours()
+    {
+        var fri = new DateTimeOffset(2026, 12, 18, 7, 30, 0, TimeSpan.FromHours(7));
+        Assert.Equal(0.5m, await As("nv003@t.local", fri).MyWeekNegWarnAsync());
+        Assert.Null(await As("nv004@t.local", fri).MyWeekNegWarnAsync());            // nothing owed
+        Assert.Null(await As("nv003@t.local", fri.AddDays(-1)).MyWeekNegWarnAsync()); // Thursday
     }
 }

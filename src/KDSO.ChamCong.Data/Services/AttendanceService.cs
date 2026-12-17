@@ -379,9 +379,20 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         return res;
     }
 
-    public static string WeekNegWarnText(decimal hours, DateTime today) =>
-        $"Giờ âm tuần của bạn vẫn còn {Fmt.Num2(hours)} giờ (đi trễ chưa bù). Hôm nay {Fmt.Dm(today)} là ngày làm cuối của tuần: " +
-        "hãy ở lại sau giờ ra ca để bù, không bù thì tuần sau sẽ không được bù và số giờ này chuyển vào Giờ âm.";
+    public static string WeekNegWarnText(decimal hours) =>
+        $"Giờ âm tuần này bạn còn {Fmt.Num2(hours)} giờ, bạn phải bù {(int)Math.Round(hours * 60)} phút. " +
+        "Tuần sau sẽ không bù được (số giờ này sẽ chuyển vào Giờ âm).";
+
+    /// <summary>DECISIONS 51: H âm tuần of the signed-in employee when today is the week's last working day, else null
+    /// (popup on opening the web).</summary>
+    public async Task<decimal?> MyWeekNegWarnAsync()
+    {
+        await access.LoadAsync();
+        if (access.MeEmp() is not { } me) return null;
+        var ctx = await RuleContextAsync();
+        if (!AttendanceRules.IsWeekNegWarnDay(ctx.Today, ctx)) return null;
+        return (await WeekNegOfAsync(db, ctx, [me])).TryGetValue(me, out var h) ? h : null;
+    }
 
     /// <summary>DECISIONS 51: on the week's last working day, one bell notification per employee with H âm tuần left.
     /// Run by the hourly worker; returns how many were added.</summary>
@@ -398,7 +409,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         foreach (var (id, h) in owed)
         {
             if (done.Contains(id)) continue;
-            FeedService.Notify(db, id, null, "weekneg", WeekNegWarnText(h, today), key);
+            FeedService.Notify(db, id, null, "weekneg", WeekNegWarnText(h), key);
             n0++;
         }
         if (n0 > 0) await db.SaveChangesAsync();
