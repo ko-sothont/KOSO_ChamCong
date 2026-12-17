@@ -96,23 +96,35 @@
             </div>
         </div>
 
+        @{
+            // Group Off picker: choose a year, then a month of that year; only that month's messages show.
+            var fy = FeedYear;
+            var fm = FeedMonth;
+            var shown = _feed.Where(x => x.Month.Year == fy && x.Month.Month == fm).ToList();
+        }
         <aside class="feed" aria-label="Group Off"><div class="fh"><b># Group Off</b><span>@_feed.Count thông báo</span></div>
+            <div class="fpick">
+                <label>Năm<select value="@fy" @onchange="e => { _fy = int.Parse((string)e.Value!); _fm = null; }">
+                    @foreach (var y in FeedYears) { <option value="@y">@y (@_feed.Count(x => x.Month.Year == y))</option> }
+                </select></label>
+                <label>Tháng<select value="@fm" @onchange="e => _fm = int.Parse((string)e.Value!)">
+                    @for (var m = 12; m >= 1; m--)
+                    {
+                        var n = _feed.Count(x => x.Month.Year == fy && x.Month.Month == m);
+                        var mm = m;
+                        <option value="@mm">Tháng @mm@(n > 0 ? $" ({n})" : "")</option>
+                    }
+                </select></label>
+            </div>
             <div class="fb">
-                @if (_feed.Count == 0)
+                @if (shown.Count == 0)
                 {
-                    <div class="empty">Chưa có thông báo nào. Khi đơn nghỉ được duyệt, thông báo sẽ hiện ở đây.</div>
+                    <div class="empty">Tháng @fm/@fy chưa có thông báo nào. Khi đơn nghỉ được duyệt, thông báo sẽ hiện ở đây.</div>
                 }
-                @{
-                    // Months grouped by year; see the fold below.
-                    var cur = new DateTime(Access.Clock.Today.Year, Access.Clock.Today.Month, 1);
-                    var months = _feed.GroupBy(x => x.Month).OrderByDescending(g => g.Key).ToList();
-                }
-                @foreach (var y in months.GroupBy(g => g.Key.Year))
+                else
                 {
-                    @* Every year folds ("Năm y", this year open), months fold inside (this month open). *@
-                    <details class="fyr" open="@(y.Key >= cur.Year)"><summary>Năm @y.Key <small>@y.Sum(g => g.Count()) thông báo</small></summary>
-                        @foreach (var g in y) { @Month(g.Key, g.ToList(), cur) }
-                    </details>
+                    <div class="fmh">Tháng @fm/@fy <small>@shown.Count thông báo</small></div>
+                    @foreach (var x in shown) { @Msg(x) }
                 }
             </div>
         </aside>
@@ -139,6 +151,15 @@
     private string _tab = "wait";
     private IReadOnlyList<LeaveRequest> _list = [];
     private IReadOnlyList<OffMsg> _feed = [];
+    private int? _fy, _fm;
+
+    /// <summary>Years in the Group Off picker: every year with a message, plus this year; newest first.</summary>
+    private IReadOnlyList<int> FeedYears => _feed.Select(x => x.Month.Year).Append(Access.Clock.Today.Year).Distinct().OrderDescending().ToList();
+    private int FeedYear => _fy ?? Access.Clock.Today.Year;
+    /// <summary>Chosen month; after picking a year, its latest month with messages (this month for this year).</summary>
+    private int FeedMonth => _fm ?? (FeedYear == Access.Clock.Today.Year
+        ? Access.Clock.Today.Month
+        : _feed.Where(x => x.Month.Year == FeedYear).Select(x => x.Month.Month).DefaultIfEmpty(12).Max());
     private LeaveRequest? _target;
     private bool _revoke;
     private string _why = "";
@@ -248,11 +269,6 @@
 
     /// <summary>Reference fT: "HH:mm · dd/MM".</summary>
     private static string When(DateTimeOffset? at) => at is { } t ? t.ToOffset(Vn).ToString("HH:mm · dd/MM") : "";
-
-    private static RenderFragment Month(DateTime m, List<OffMsg> items, DateTime cur) =>
-        @<details class="fmo" open="@(m >= cur)"><summary>Tháng @m.Month/@m.Year <small>@items.Count thông báo</small></summary>
-            @foreach (var x in items) { @Msg(x) }
-        </details>;
 
     // Reference fmsg: avatar, author and time, bubble with tag, text and the request history (lHist).
     private static RenderFragment Msg(OffMsg x) =>

@@ -13,6 +13,7 @@ public static class DemoSeed
         ("NV002", "Quản lý Demo", "BIM Manager", null, false, true),
         ("NV003", "Nhân viên Một", "Staff", "NV002", false, false),
         ("NV004", "Nhân viên Hai", "Staff", "NV002", false, false),
+        ("NV016", "PM Demo", "Project Manager", null, false, true),
     ];
 
     public static string EmailOf(string code) => code.ToLowerInvariant() + "@demo.local";
@@ -30,7 +31,7 @@ public static class DemoSeed
                 e = new Employee
                 {
                     Code = p.Code, Name = p.Name, Email = EmailOf(p.Code), JobTitle = p.Title, ManagerId = mgr,
-                    IsAdmin = p.Admin, IsPm = p.Pm, Sort = i, JoinDate = new DateTime(2025, 1, 1),
+                    IsAdmin = p.Admin, IsPm = p.Pm, Sort = Math.Max(i, (await db.Employees.MaxAsync(x => (int?)x.Sort) ?? 0) + 1), JoinDate = new DateTime(2025, 1, 1),
                     DefaultWork = "p:DA001",
                 };
                 db.Employees.Add(e);
