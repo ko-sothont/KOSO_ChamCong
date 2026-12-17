@@ -77,14 +77,21 @@ public static partial class TimesheetExcel
                 ? [cr.Cong, cr.Paid, cr.Hrs, cr.OtAll, cr.Late, s.P, cr.V, -cr.Neg, -cr.NegAll, row.WeekNeg, cr.TotalHrs]
                 : [s.Cong, s.Paid, s.Hrs, s.OtAll, s.Late, s.P, s.V, -s.Neg, -s.NegAll, row.WeekNeg, s.TotalHrs];
             col = firstTotal;
-            foreach (var n in v) ws.Cell(r, col++).Value = Math.Round(n, 2);
+            foreach (var n0 in v)
+            {
+                var n = Math.Round(n0, 2);
+                if (n == 0) n = 0; // no "-0"
+                var x = ws.Cell(r, col++);
+                x.Value = n;
+                // Whole numbers without a trailing ".", decimals with up to 2 digits; 0 shows blank like the screen.
+                x.Style.NumberFormat.Format = n == decimal.Truncate(n) ? "#,##0;-#,##0;\"\"" : "#,##0.##;-#,##0.##;\"\"";
+            }
             if (row.EmpState == "left") ws.Range(r, 1, r, lastCol).Style.Font.SetFontColor(XLColor.Gray);
             r++;
         }
 
         var body = ws.Range(hr, 1, Math.Max(hr, r - 1), lastCol);
         body.Style.Border.SetOutsideBorder(XLBorderStyleValues.Thin).Border.SetInsideBorder(XLBorderStyleValues.Thin);
-        ws.Range(hr + 1, firstTotal, Math.Max(hr + 1, r - 1), lastCol).Style.NumberFormat.Format = "#,##0.##;-#,##0.##;\"\"";
         ws.Column(1).Width = 9;
         ws.Column(2).Width = 26;
         for (var i = firstDay; i < firstTotal; i++) ws.Column(i).Width = 6.5;

@@ -62,6 +62,11 @@ public class TimesheetExcelTests
         Assert.Equal(-4, ws.Cell(r, h["Giờ âm ĐC"].Address.ColumnNumber).GetDouble());
         Assert.Equal(-1.5, ws.Cell(r, h["Giờ âm"].Address.ColumnNumber).GetDouble());
         Assert.Equal(24, ws.Cell(r, h["Tổng giờ công"].Address.ColumnNumber).GetDouble());
+        // Whole numbers show without a trailing ".", decimals keep it; a zero is never "-0".
+        Assert.Equal("24", ws.Cell(r, h["Giờ công"].Address.ColumnNumber).GetFormattedString());
+        Assert.Equal("2.5", ws.Cell(r, h["Tăng ca"].Address.ColumnNumber).GetFormattedString().Replace(',', '.'));
+        Assert.Equal("", ws.Cell(r, h["Muộn"].Address.ColumnNumber).GetFormattedString());
+        Assert.False(ws.Cell(r, h["H âm tuần"].Address.ColumnNumber).GetFormattedString().StartsWith('-'));
     }
 
     [Fact]
