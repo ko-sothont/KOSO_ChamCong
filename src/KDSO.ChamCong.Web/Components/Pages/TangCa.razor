@@ -97,7 +97,7 @@
         }
     </p>
     <div class="scroll"><table class="pay sum">
-        <thead><tr><th>Nhân viên</th><th>Công làm</th><th>Hưởng lương</th><th>Giờ công</th><th>OT đã duyệt</th><th>OT chờ duyệt</th><th>Giờ âm</th><th title="OT đã duyệt − giờ âm">OT được tính</th><th>Quy đổi OT</th>@if (CL != null && adm) { <th></th> }</tr></thead>
+        <thead><tr><th>Nhân viên</th><th>Công làm</th><th>Hưởng lương</th><th>Giờ công</th><th>OT đã duyệt</th><th>OT chờ duyệt</th><th>Giờ âm ĐC</th><th title="OT đã duyệt − giờ âm điều chỉnh">OT được tính</th><th>Quy đổi OT</th>@if (CL != null && adm) { <th></th> }</tr></thead>
         <tbody>
             @foreach (var row in _grid?.Rows ?? [])
             {

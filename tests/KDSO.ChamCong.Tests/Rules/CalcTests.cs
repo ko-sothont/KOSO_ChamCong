@@ -38,7 +38,8 @@ public class CalcTests
     {
         var recs = Recs(("2026-12-01", Rec("08:20", "17:30")));
         var c = AttendanceRules.CalcW(recs, D("2026-12-01"), Ctx())!;
-        Assert.Equal(450, c.Mins); Assert.Equal(20, c.Late); Assert.Equal("m", c.Cls);
+        // DECISIONS 45: late not made up no longer cuts the day (reference: 450); it goes to Giờ âm.
+        Assert.Equal(480, c.Mins); Assert.Equal(1, c.Cong); Assert.Equal(20, c.Late); Assert.Equal("m", c.Cls);
     }
 
     [Fact]
@@ -62,6 +63,31 @@ public class CalcTests
     }
 
     [Fact]
+    public void Check_in_after_shift_end_is_not_a_full_day_with_negative_hours()
+    {
+        // Came only for the evening (in 22:49 on a working day): no công, nothing owed in Giờ âm.
+        var recs = Recs(("2026-12-08", Rec("22:49", "23:30")));
+        var c = AttendanceRules.CalcW(recs, D("2026-12-08"), Ctx())!;
+        Assert.Equal(0, c.Cong);
+        Assert.True(c.LateCut);
+        Assert.Equal(0m, AttendanceRules.WeekNeg(recs, D("2026-12-08"), Ctx()));
+    }
+
+    [Fact]
+    public void Late_not_made_up_moves_to_month_negative_hours_once_the_week_ends()
+    {
+        // Mon 07/12 late 15′ (never made up) and Mon 14/12 late 20′ (week still running on 16/12).
+        var recs = Recs(("2026-12-07", Rec("08:15", "17:30")), ("2026-12-14", Rec("08:20", "17:30")));
+        var days = AttendanceRules.MonthDays(2026, 12);
+        var s = AttendanceRules.Summary(recs, days, _ => "", Ctx("2026-12-16"));
+        Assert.Equal(0.25m, s.LateNeg);            // only the ended week (07–13/12)
+        Assert.Equal(0m, s.Neg);                   // Giờ âm ĐC is the adjustment-leave hours only
+        Assert.Equal(2, s.Late);                   // both still count as late
+        Assert.Equal(2, s.Cong);                   // full công on both days
+        Assert.Equal(1m / 3m, AttendanceRules.WeekNeg(recs, D("2026-12-16"), Ctx("2026-12-16")));
+    }
+
+    [Fact]
     public void A5_week_makeup()
     {
         var recs = Recs(("2026-11-02", Rec("08:20", "17:30")), ("2026-11-04", Rec("08:00", "17:50")));
@@ -75,7 +101,7 @@ public class CalcTests
     {
         var recs = Recs(("2026-11-10", Rec("08:45", "18:15")));
         var c = AttendanceRules.CalcW(recs, D("2026-11-10"), Ctx())!;
-        Assert.Equal(450, c.Mins); Assert.Equal(15, c.Late); Assert.Equal(15, c.Over);
+        Assert.Equal(480, c.Mins); Assert.Equal(15, c.Late); Assert.Equal(15, c.Over); // DECISIONS 45 (reference 450)
     }
 
     [Fact]
@@ -91,7 +117,7 @@ public class CalcTests
     {
         var recs = Recs(("2026-11-24", Rec("09:00", "17:30")), ("2026-11-27", Rec("08:00", "18:30")));
         var c = AttendanceRules.CalcW(recs, D("2026-11-24"), Ctx())!;
-        Assert.Equal(450, c.Mins); Assert.Equal(30, c.Late); Assert.Equal(30, c.Over);
+        Assert.Equal(480, c.Mins); Assert.Equal(30, c.Late); Assert.Equal(30, c.Over); // DECISIONS 45 (reference 450)
     }
 
     [Fact]
@@ -100,7 +126,7 @@ public class CalcTests
         var recs = Recs(("2026-12-30", Rec("08:25", "17:30")), ("2026-12-31", Rec("08:00", "17:45")),
             ("2027-01-01", Rec("08:00", "18:00")));
         var c = AttendanceRules.CalcW(recs, D("2026-12-30"), Ctx("2027-01-05"))!;
-        Assert.Equal(15, c.Wk); Assert.Equal(10, c.Late); Assert.Equal(450, c.Mins);
+        Assert.Equal(15, c.Wk); Assert.Equal(10, c.Late); Assert.Equal(480, c.Mins); // DECISIONS 45 (reference 450)
     }
 
     [Fact]

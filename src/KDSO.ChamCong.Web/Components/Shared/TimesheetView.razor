@@ -16,7 +16,8 @@
         }
         <span>@V.ShiftText</span></div>
     <div class="tsk"><div><b>@Fmt.Num(s.Cong)</b><small>Công làm (ngày)</small></div><div><b>@Fmt.Num(s.Paid)</b><small>Công hưởng lương</small></div><div><b>@Fmt.Num(s.Hrs)</b><small>Tổng giờ công</small></div><div><b>@Fmt.Num(s.Ph)</b><small>Giờ nghỉ hưởng lương</small></div>
-        @if (s.Neg != 0) { <div><b style="color:#7b3fb0">−@Fmt.Num(s.Neg)</b><small>Giờ âm</small></div> }
+        @if (s.Neg != 0) { <div><b style="color:#7b3fb0">−@Fmt.Num(s.Neg)</b><small>Giờ âm ĐC</small></div> }
+        @if (s.LateNeg != 0) { <div><b style="color:var(--red)">−@Fmt.Num2(s.LateNeg)</b><small>Giờ âm (đi trễ chưa bù)</small></div> }
         <div><b style="color:#1b7f3b">@Fmt.Num(s.OtAll)</b><small>OT đã duyệt</small></div><div><b>@(otNet < 0 ? "−" : "")@Fmt.Num(Math.Abs(otNet))</b><small>OT được tính</small></div>
         @if (s.OtWait != 0) { <div><b style="color:var(--amber)">@Fmt.Num(s.OtWait)</b><small>OT chờ duyệt</small></div> }
         <div><b class="@(s.Late > 0 ? "bad" : "")">@Fmt.Num(s.Late)</b><small>Lần đi muộn</small></div><div><b>@Fmt.Num(s.V)</b><small>Vắng</small></div></div>
@@ -29,7 +30,7 @@
             @(i > 0 ? " · " : "")<text>@(LeaveNames.GetValueOrDefault(kv.Key) ?? kv.Key): </text><b>@Fmt.Num(kv.Value)</b>
         }
     </div>
-    <div class="tsw"><table class="tst"><thead><tr><th>Ngày</th><th>Vào</th><th>Ra</th><th>Giờ làm</th><th>Nghỉ</th><th>Giờ nghỉ HL</th><th>Giờ âm</th><th>OT</th><th>Trạng thái OT</th><th>Dự án · giờ</th><th>Ghi chú</th></tr></thead>
+    <div class="tsw"><table class="tst"><thead><tr><th>Ngày</th><th>Vào</th><th>Ra</th><th>Giờ làm</th><th>Nghỉ</th><th>Giờ nghỉ HL</th><th>Giờ âm ĐC</th><th>OT</th><th>Trạng thái OT</th><th>Dự án · giờ</th><th>Ghi chú</th></tr></thead>
         <tbody>
             @foreach (var d in V.Days)
             {

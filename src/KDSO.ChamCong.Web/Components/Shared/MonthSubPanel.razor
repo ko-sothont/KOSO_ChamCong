@@ -16,7 +16,8 @@
             var ph = P.Sum(x => x.Hours);
             <h3>Bảng công tháng @Lbl của tôi <span class="sst @si.St">@MonthCloseRules.StateNames[si.St]</span></h3>
             <div class="kv"><div><b>@Fmt.Num(s.Cong)</b><small>Công làm</small></div><div><b>@Fmt.Num(s.Paid)</b><small>Hưởng lương</small></div><div><b>@Fmt.Num(s.P)</b><small>Phép năm</small></div>
-                @if (s.Neg != 0) { <div><b style="color:#7b3fb0">−@Fmt.Num(s.Neg)</b><small>Giờ âm (nghỉ điều chỉnh)</small></div> }
+                @if (s.Neg != 0) { <div><b style="color:#7b3fb0">−@Fmt.Num(s.Neg)</b><small>Giờ âm ĐC (nghỉ điều chỉnh)</small></div> }
+                @if (s.LateNeg != 0) { <div><b style="color:var(--red)">−@Fmt.Num2(s.LateNeg)</b><small>Giờ âm (đi trễ chưa bù)</small></div> }
                 <div><b>@Fmt.Num(s.OtAll)</b><small>OT đã duyệt (giờ)</small></div><div class="@(P.Count > 0 ? "warn" : "")"><b>@Fmt.Num(ph)</b><small>OT chờ duyệt (giờ)</small></div></div>
             <div class="dl @(si.St == "open" && si.Left <= 1 ? "late" : "")">
                 @switch (si.St)

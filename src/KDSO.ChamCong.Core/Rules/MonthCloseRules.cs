@@ -14,6 +14,8 @@ public sealed class CloseRow
     public decimal Mins { get; set; }
     public decimal Hol { get; set; }
     public decimal Neg { get; set; }
+    /// <summary>Giờ âm from late not made up (DECISIONS 45).</summary>
+    public decimal LateNeg { get; set; }
     public decimal OtAll { get; set; }
     public decimal? OtNet { get; set; }
     public decimal OtWait { get; set; }
@@ -33,7 +35,7 @@ public sealed class CloseRow
 
     public static CloseRow From(MonthSummary s, string sub, bool subAuto) => new()
     {
-        Cong = s.Cong, Paid = s.Paid, Hrs = s.Hrs, Ph = s.Ph, Mins = s.Mins, Hol = s.Hol, Neg = s.Neg,
+        Cong = s.Cong, Paid = s.Paid, Hrs = s.Hrs, Ph = s.Ph, Mins = s.Mins, Hol = s.Hol, Neg = s.Neg, LateNeg = s.LateNeg,
         OtAll = s.OtAll, OtNet = s.OtAll - s.Neg, OtWait = s.OtWait, Conv = s.Conv, V = s.V, P = s.P,
         Late = s.Late, Adj = s.Adj, Lv = new Dictionary<string, decimal>(s.Lv), Sub = sub, SubAuto = subAuto,
     };
@@ -41,7 +43,7 @@ public sealed class CloseRow
     /// <summary>Value of a CAF field.</summary>
     public decimal Get(string f) => f switch
     {
-        "cong" => Cong, "paid" => Paid, "hrs" => Hrs, "neg" => Neg, "otAll" => OtAll, "otNet" => NetOt,
+        "cong" => Cong, "paid" => Paid, "hrs" => Hrs, "neg" => Neg, "lateNeg" => LateNeg, "otAll" => OtAll, "otNet" => NetOt,
         "v" => V, "late" => Late, _ => 0,
     };
 
@@ -53,6 +55,7 @@ public sealed class CloseRow
             case "paid": Paid = v; break;
             case "hrs": Hrs = v; break;
             case "neg": Neg = v; break;
+            case "lateNeg": LateNeg = v; break;
             case "otAll": OtAll = v; break;
             case "otNet": OtNet = v; break;
             case "v": V = v; break;
@@ -102,7 +105,8 @@ public static class MonthCloseRules
     public static readonly IReadOnlyList<KeyValuePair<string, string>> Fields = new[]
     {
         new KeyValuePair<string, string>("cong", "Công làm"), new KeyValuePair<string, string>("paid", "Hưởng lương"),
-        new KeyValuePair<string, string>("hrs", "Tổng giờ công"), new KeyValuePair<string, string>("neg", "Giờ âm"),
+        new KeyValuePair<string, string>("hrs", "Tổng giờ công"), new KeyValuePair<string, string>("neg", "Giờ âm ĐC"),
+        new KeyValuePair<string, string>("lateNeg", "Giờ âm"),
         new KeyValuePair<string, string>("otAll", "OT đã duyệt"), new KeyValuePair<string, string>("otNet", "OT được tính"),
         new KeyValuePair<string, string>("v", "Vắng"), new KeyValuePair<string, string>("late", "Lần đi muộn"),
     };

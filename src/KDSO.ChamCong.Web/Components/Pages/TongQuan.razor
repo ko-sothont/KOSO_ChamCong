@@ -30,7 +30,8 @@ else
         <div><b>@Fmt.Num(s.Cong)<small style="font-size:15px"> / @Fmt.Num(o.StdDays)</small></b><small>Công làm / công chuẩn</small></div>
         <div><b>@Fmt.Num(s.Mins / 60m)</b><small>Giờ làm (giờ)</small></div>
         <div class="@(s.Late > 0 ? "bad" : "")"><b>@s.Late</b><small>Lần đi muộn</small></div>
-        @if (s.Neg > 0) { <div class="bad"><b>−@Fmt.Num(s.Neg)</b><small>Giờ âm tháng này</small></div> }
+        @if (s.Neg > 0) { <div class="bad"><b>−@Fmt.Num(s.Neg)</b><small>Giờ âm ĐC tháng này</small></div> }
+        @if (s.LateNeg > 0) { <div class="bad"><b>−@Fmt.Num2(s.LateNeg)</b><small>Giờ âm tháng này (đi trễ chưa bù)</small></div> }
         <div class="@(o.LeaveLeft <= 1 ? "warn" : "")"><b>@Fmt.Num(o.LeaveLeft)</b><small>Phép năm còn (ngày)</small></div>
         <div class="ok"><b>@Fmt.Num(s.OtAll)</b><small>OT đã duyệt (giờ)</small></div>
         <div class="@(o.OtWaitCount > 0 ? "warn" : "")"><b>@Fmt.Num(o.OtWaitHours)</b><small>OT chờ duyệt (giờ)</small></div>

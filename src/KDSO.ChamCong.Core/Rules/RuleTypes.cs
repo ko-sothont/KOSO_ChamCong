@@ -72,6 +72,11 @@ public sealed class DayResult
 {
     public int Mins { get; set; }
     public int Late { get; set; }
+    /// <summary>DECISIONS 45: true when the late cut the day's hours (check-in at or after shift end, reference rule);
+    /// such late is not owed in H âm tuần / Giờ âm.</summary>
+    public bool LateCut { get; set; }
+    /// <summary>Late minutes owed (H âm tuần, then Giờ âm): remaining late unless it already cut the day.</summary>
+    public int LateOwed => LateCut ? 0 : Late;
     public int LateRaw { get; set; }
     public int Mk { get; set; }
     public int Ot { get; set; }
@@ -118,7 +123,10 @@ public sealed class WeekPool
 public sealed class MonthSummary
 {
     public decimal Ph { get; set; }
+    /// <summary>Giờ âm ĐC: hours of Nghỉ điều chỉnh (adjustment leave).</summary>
     public decimal Neg { get; set; }
+    /// <summary>Giờ âm (DECISIONS 45): late hours not made up in weeks that have ended.</summary>
+    public decimal LateNeg { get; set; }
     public decimal Cong { get; set; }
     public int Mins { get; set; }
     public int Ot { get; set; }

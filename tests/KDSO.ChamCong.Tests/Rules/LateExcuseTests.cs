@@ -29,7 +29,7 @@ public class LateExcuseTests
     {
         var c = AttendanceRules.Calc(new DayInput { In = T("09:00"), Out = T("17:30"), LateStatus = status }, Day, Ctx())!;
         Assert.Equal(60, c.Late);
-        Assert.Equal(420, c.Mins);
+        Assert.Equal(480, c.Mins); // DECISIONS 45: the 60′ go to Giờ âm instead of cutting the day (was 420)
     }
 
     [Fact]

@@ -196,7 +196,13 @@ public static class AttendanceRules
         o.OtSegOt = ot - mainOt;
         o.Otn = 0;
         o.Extra = Math.Max(0, b.Value - oe);
-        var baseM = Math.Min(Math.Max(0, mins - mainOt), sh.Std - o.Late);
+        // DECISIONS 45: late not made up no longer cuts the day's hours (reference: cap at Std − late);
+        // the minutes are counted back here and owed in H âm tuần, then Giờ âm once the week ends.
+        // Check-in at or after shift end (e.g. only the evening OT) keeps the reference rule: the late cuts the day.
+        o.LateCut = o.Late > 0 && a.Value >= sh.End;
+        var baseM = o.LateCut
+            ? Math.Min(Math.Max(0, mins - mainOt), sh.Std - o.Late)
+            : Math.Min(Math.Max(0, mins - mainOt) + o.Late, sh.Std);
         var avail = Math.Max(0, w - o.Lv - o.Abs);
         var need = sh.Std * avail / w;
         var ratio = need != 0 ? Math.Min(baseM, need) / need : 0;
@@ -260,7 +266,7 @@ public static class AttendanceRules
     /// <summary>H âm tuần (DECISIONS 44): late minutes still not made up in the week of <paramref name="ds"/>
     /// (Monday–Sunday, same month), in hours. Back to 0 once the week's extra time covers them; never carried over.</summary>
     public static decimal WeekNeg(Func<DateTime, DayInput?> recOf, DateTime ds, RuleContext ctx) =>
-        WeekSegment(ds).Sum(d => CalcW(recOf, d, ctx)?.Late ?? 0) / 60m;
+        WeekSegment(ds).Sum(d => CalcW(recOf, d, ctx)?.LateOwed ?? 0) / 60m;
 
     /// <summary>calc plus week make-up of late minutes.</summary>
     public static DayResult? CalcW(Func<DateTime, DayInput?> recOf, DateTime ds, RuleContext ctx)
@@ -332,6 +338,8 @@ public static class AttendanceRules
             s.Mins += c.Mins;
             if (c.Late > 0) s.Late++;
             if (c.Neg != 0) s.Neg += c.Neg;
+            // DECISIONS 45: late still not made up when its week has ended moves to Giờ âm.
+            if (c.LateOwed > 0 && WeekSegment(d).Last() < ctx.Today) s.LateNeg += c.LateOwed / 60m;
             if (c.Ph != 0) s.Ph += c.Ph;
             if (c.St != "" && c.St != "V" && !(c.St == "L" && IsHol(d, ctx)))
                 s.Lv[c.St] = (s.Lv.TryGetValue(c.St, out var v) ? v : 0) + c.Lv;
@@ -388,13 +396,13 @@ public static class AttendanceRules
                    + (c.Late > 0 && c.Over == 0 ? $" · còn {c.Late}′ chưa bù" : "");
         if (c.WkLate > 0 && c.WkEnd >= ctx.Today && lm - c.Mk > 0)
             return $"Muộn {c.WkLate}′ chưa bù — có thể ở lại thêm tối đa {Math.Min(c.WkLate, lm - c.Mk)}′ đến hết {Fmt.Dm(c.WkEnd!.Value)} để bù";
-        if (c.WkLate > 0 && c.Over == 0) return $"Muộn {c.WkLate}′, trong tuần không có giờ ở lại thêm để bù";
+        if (c.WkLate > 0 && c.Over == 0) return $"Muộn {c.WkLate}′, trong tuần không có giờ ở lại thêm để bù: {c.Late}′ chuyển vào Giờ âm";
         return "";
     }
 
     /// <summary>Reference overTxt.</summary>
     public static string OverText(DayResult? c, RuleContext ctx) =>
         c != null && c.Over > 0 && c.Late > 0
-            ? $"⚠ Muộn {c.LateRaw}′, vượt mức được bù {ctx.Settings.LateMakeupMax}′: {c.Over}′ vượt không được bù, cần làm đơn Nghỉ điều chỉnh"
+            ? $"⚠ Muộn {c.LateRaw}′, vượt mức được bù {ctx.Settings.LateMakeupMax}′: {c.Over}′ vượt không được bù, sẽ vào Giờ âm (hoặc làm đơn Nghỉ điều chỉnh)"
             : "";
 }
