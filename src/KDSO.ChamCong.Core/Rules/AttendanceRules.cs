@@ -368,7 +368,8 @@ public static class AttendanceRules
         s.Paid = s.Cong + s.Lv.Where(kv => kv.Key == "B" || kv.Key == "L" || ctx.LeaveTypeOf(kv.Key)?.Paid == true
                                           || ctx.LeaveTypeOf(kv.Key)?.Negative == true).Sum(kv => kv.Value) + s.Hol;
         s.P = s.Lv.TryGetValue("P", out var p) ? p : 0;
-        s.Hrs = s.Mins / 60m + s.Ph;
+        // DECISIONS 49: Giờ công keeps the Nghỉ điều chỉnh hours; they are taken back only in Tổng giờ công.
+        s.Hrs = s.Mins / 60m + s.Ph + s.Neg;
         // DECISIONS 48: OT used to cover Giờ âm ĐC is not converted; Quy đổi OT is on the OT left.
         if (s.OtAll > 0) s.Conv = s.Conv * s.OtNet / s.OtAll;
         return s;

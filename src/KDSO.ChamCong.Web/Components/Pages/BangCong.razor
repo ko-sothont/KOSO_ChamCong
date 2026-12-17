@@ -58,11 +58,11 @@
                 {
                     <th class="@((AttendanceRules.Shift(d, _grid.Ctx) == null ? "off" : "") + (d == today ? " now" : ""))"><b>@d.Day</b>@Fmt.Wd[(int)d.DayOfWeek]</th>
                 }
-                <th class="sh s1">Công làm</th><th class="sh">Hưởng lương</th><th class="sh" title="Giờ làm + giờ nghỉ hưởng lương">Giờ công</th><th class="sh">Tăng ca</th><th class="sh">Muộn</th><th class="sh">Phép</th><th class="sh">Vắng</th>
+                <th class="sh s1">Công làm</th><th class="sh">Hưởng lương</th><th class="sh" title="Giờ làm + giờ nghỉ hưởng lương + giờ nghỉ điều chỉnh (chưa trừ)">Giờ công</th><th class="sh">Tăng ca</th><th class="sh">Muộn</th><th class="sh">Phép</th><th class="sh">Vắng</th>
                 @if (_grid.AnyNegativeType) { <th class="sh" title="Giờ âm của đơn Nghỉ điều chỉnh">Giờ âm ĐC</th> }
                 <th class="sh" title="Giờ đi muộn không bù được trong tuần (chuyển vào khi tuần kết thúc) + Giờ âm ĐC. OT chỉ trừ Giờ âm ĐC">Giờ âm</th>
                 <th class="sh" title="Giờ đi muộn chưa bù trong tuần @Fmt.Dm(_grid.WeekDays[0])–@Fmt.Dm(_grid.WeekDays[^1]). Ở lại sau giờ ra ca các ngày khác trong tuần để bù (tối đa @_grid.Ctx.Settings.LateMakeupMax phút mỗi ngày muộn). Hết Chủ nhật không cộng dồn sang tuần sau.">H âm tuần</th>
-                <th class="sh" title="Giờ công + OT còn dư sau khi bù Giờ âm ĐC (1 giờ OT bù 1 giờ nghỉ điều chỉnh)">Tổng giờ công</th>
+                <th class="sh" title="Giờ công − Giờ âm ĐC + OT (1 giờ OT bù 1 giờ nghỉ điều chỉnh). OT ít hơn Giờ âm ĐC thì bằng Giờ công, phần thiếu nằm ở Giờ âm">Tổng giờ công</th>
             </tr></thead>
             <tbody>
                 @foreach (var row in _grid.Rows)

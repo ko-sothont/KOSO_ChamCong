@@ -118,6 +118,7 @@ public class CalcTests
         Assert.Equal(1.75m, s.NegAll);             // late 0.25 + ĐC left 1.5
         Assert.Equal(0m, s.OtNet);
         Assert.Equal(0m, s.Conv);
+        Assert.Equal(s.Mins / 60m + s.Ph + 4m, s.Hrs);   // DECISIONS 49: Giờ công keeps the 4 h ĐC
         Assert.Equal(s.Hrs, s.TotalHrs);
         var row = KDSO.ChamCong.Core.Rules.CloseRow.From(s, "", false);
         Assert.Equal(1.75m, row.NegAll);
@@ -143,6 +144,7 @@ public class CalcTests
         Assert.Equal(0m, s.NegAll);
         Assert.Equal(1m, s.OtNet);
         Assert.Equal(fullConv / 5m, s.Conv);       // conversion on the 1 h left
+        Assert.Equal(s.Mins / 60m + s.Ph + 4m, s.Hrs);   // DECISIONS 49: Giờ công keeps the 4 h ĐC
         Assert.Equal(s.Hrs + 1m, s.TotalHrs);
         var row = KDSO.ChamCong.Core.Rules.CloseRow.From(s, "", false);
         Assert.Equal(row.Hrs + 1m, row.TotalHrs);
