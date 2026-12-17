@@ -57,7 +57,8 @@
             <thead><tr><th class="nm">Nhân viên</th>
                 @foreach (var d in _grid.Days)
                 {
-                    <th class="@((AttendanceRules.Shift(d, _grid.Ctx) == null ? "off" : "") + (d == today ? " now" : ""))"><b>@d.Day</b>@Fmt.Wd[(int)d.DayOfWeek]</th>
+                    var hn = AttendanceRules.HolidayName(d, _grid.Ctx);
+                    <th class="@((AttendanceRules.Shift(d, _grid.Ctx) == null ? "off" : "") + (hn != null ? " hol" : "") + (d == today ? " now" : ""))" title="@hn"><b>@d.Day</b>@Fmt.Wd[(int)d.DayOfWeek]@if (hn != null) {<i class="holn">@AttendanceRules.HolidayShort(hn)</i>}</th>
                 }
                 <th class="sh s1">Công làm</th><th class="sh">Hưởng lương</th><th class="sh" title="Giờ làm + giờ nghỉ hưởng lương + giờ nghỉ điều chỉnh (chưa trừ)">Giờ công</th><th class="sh">Tăng ca</th><th class="sh">Muộn</th><th class="sh">Phép</th><th class="sh">Vắng</th>
                 @if (_grid.AnyNegativeType) { <th class="sh" title="Giờ âm của đơn Nghỉ điều chỉnh">Giờ âm ĐC</th> }
@@ -74,11 +75,13 @@
                         @foreach (var cell in row.Cells)
                         {
                             var c = cell.Result;
-                            var cls = $"d {(c != null ? "c-" + c.Cls : cell.Missing ? "c-miss" : "")}{(cell.AdjClass != "" ? " adj " + cell.AdjClass : "")}{(cell.StaffEdit ? " rse" : "")} {(cell.HasShift ? "" : "off")}{(cell.Day == today ? " now" : "")}{(CanEdit(row) ? "" : " ro")}";
-                            <td class="@cls" tabindex="@(CanEdit(row) ? 0 : -1)" title="@cell.Tip" @onclick="() => OpenEdit(row, cell)" @onkeydown="e => Key(e, row, cell)">
+                            var hol = AttendanceRules.HolidayName(cell.Day, _grid.Ctx);
+                            var cls = $"d {(c != null ? "c-" + c.Cls : cell.Missing ? "c-miss" : "")}{(cell.AdjClass != "" ? " adj " + cell.AdjClass : "")}{(cell.StaffEdit ? " rse" : "")} {(cell.HasShift ? "" : "off")}{(hol != null ? " hol" : "")}{(cell.Day == today ? " now" : "")}{(CanEdit(row) ? "" : " ro")}";
+                            <td class="@cls" tabindex="@(CanEdit(row) ? 0 : -1)" title="@(hol != null && cell.Tip == "" ? hol : hol != null ? hol + "\n" + cell.Tip : cell.Tip)" @onclick="() => OpenEdit(row, cell)" @onkeydown="e => Key(e, row, cell)">
                                 @if (c != null) { @CellText.Html(c, cell.Rec == null ? null : AttendanceService.ToInput(cell.Rec), _grid.Ctx) }
                                 else if (cell.Missing) { <text>·</text> }
                                 else if (cell.OffWhy != "" && cell.HasShift) { <span class="offd">–</span> }
+                                else if (hol != null && cell.OffWhy == "") { <span class="holc">@AttendanceRules.HolidayShort(hol)</span> }
                             </td>
                         }
                         @if (cr != null)

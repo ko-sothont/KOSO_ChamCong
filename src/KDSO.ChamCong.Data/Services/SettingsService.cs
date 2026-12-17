@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using KDSO.ChamCong.Core.Entities;
+using KDSO.ChamCong.Core.Rules;
 using Microsoft.EntityFrameworkCore;
 
 namespace KDSO.ChamCong.Data.Services;
@@ -34,7 +35,8 @@ public sealed class SettingsForm
         Grace = s.GraceMin, LateMax = s.LateMakeupMax, Sat = s.SaturdayMode is "sang" or "nghi" ? s.SaturdayMode : "full",
         OtMin = s.OtMin, OtCap = s.OtCapMonth, AnnualLeave = s.AnnualLeaveDays / 1.000000000000000000000000000000000m,OtReqDay = s.OtReqDay, OtCloseDay = s.OtCloseDay,
         SubDay = s.SubDay,
-        Holidays = string.Join("\n", s.Holidays.Select(d => d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture))),
+        Holidays = string.Join("\n", s.Holidays.Select(d => (d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) + " " +
+            (s.HolidayNames.FirstOrDefault(n => n.Date.Date == d.Date)?.Name ?? "")).TrimEnd())),
         JobTitles = string.Join("\n", s.JobTitles),
         Categories = string.Join("\n", s.Categories),
     };
@@ -98,13 +100,17 @@ public sealed class SettingsService(AppDbContext db, AccessService access, Chang
         return a.Concat(b).ToHashSet();
     }
 
-    private static readonly Regex Dmy = new(@"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})$");
-    private static readonly Regex Iso = new(@"^(\d{4})-(\d{2})-(\d{2})$");
+    private static readonly Regex Dmy = new(@"^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})(?:\s+(.*))?$");
+    private static readonly Regex Iso = new(@"^(\d{4})-(\d{2})-(\d{2})(?:\s+(.*))?$");
 
     /// <summary>Reference holiday parsing: one per line (or , ;), dd/mm/yyyy or yyyy-mm-dd; invalid lines dropped.</summary>
-    public static List<DateTime> ParseHolidays(string text)
+    public static List<DateTime> ParseHolidays(string text) => ParseHolidayLines(text).Select(h => h.Date).ToList();
+
+    /// <summary>DECISIONS 52: as <see cref="ParseHolidays"/>, a line may carry the holiday name after the date
+    /// ("30/04/2027 Ngày Giải phóng miền Nam"). Sorted, one entry per date (the first name wins).</summary>
+    public static List<NamedDay> ParseHolidayLines(string text)
     {
-        var list = new SortedSet<DateTime>();
+        var list = new SortedDictionary<DateTime, string>();
         foreach (var raw in Regex.Split(text ?? "", "[\n,;]+"))
         {
             var s = raw.Trim();
@@ -114,9 +120,19 @@ public sealed class SettingsService(AppDbContext db, AccessService access, Chang
             else if ((m = Iso.Match(s)).Success) { y = int.Parse(m.Groups[1].Value); mo = int.Parse(m.Groups[2].Value); d = int.Parse(m.Groups[3].Value); }
             else continue;
             if (mo is < 1 or > 12 || d < 1 || d > DateTime.DaysInMonth(y, mo)) continue;
-            list.Add(new DateTime(y, mo, d));
+            list.TryAdd(new DateTime(y, mo, d), m.Groups[4].Value.Trim());
         }
-        return list.ToList();
+        return list.Select(kv => new NamedDay { Date = kv.Key, Name = kv.Value }).ToList();
+    }
+
+    /// <summary>DECISIONS 52: settings text with the public holidays of <paramref name="year"/> merged in
+    /// (dates already listed keep their line).</summary>
+    public static string MergeStateHolidays(string text, int year)
+    {
+        var have = ParseHolidayLines(text);
+        var add = VnHolidays.For(year).Where(h => have.All(x => x.Date != h.Date));
+        return string.Join("\n", have.Concat(add).OrderBy(h => h.Date)
+            .Select(h => (h.Date.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) + " " + h.Name).TrimEnd()));
     }
 
     private static List<string> Lines(string text) =>
@@ -142,7 +158,9 @@ public sealed class SettingsService(AppDbContext db, AccessService access, Chang
         s.OtReqDay = Math.Min(28, req == 0 ? 3 : req);
         s.OtCloseDay = Math.Min(28, Math.Max(s.OtReqDay, close == 0 ? 5 : close));
         s.SubDay = Math.Min(28, f.SubDay <= 0 ? 3 : f.SubDay);
-        s.Holidays = ParseHolidays(f.Holidays);
+        var hol = ParseHolidayLines(f.Holidays);
+        s.Holidays = hol.Select(h => h.Date).ToList();
+        s.HolidayNames = hol.Where(h => h.Name != "").ToList();
         var roles = Lines(f.JobTitles);
         if (roles.Count > 0) s.JobTitles = roles;
         var cats = Lines(f.Categories);

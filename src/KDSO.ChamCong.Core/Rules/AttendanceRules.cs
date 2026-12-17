@@ -17,6 +17,14 @@ public static class AttendanceRules
 
     public static bool IsHol(DateTime d, RuleContext ctx) => ctx.Settings.Holidays.Any(h => h.Date == d.Date);
 
+    /// <summary>DECISIONS 52: short label for a narrow day cell: "Bù" (make-up day), "Tết", else "Lễ".</summary>
+    public static string HolidayShort(string name) =>
+        name.StartsWith("Nghỉ bù", StringComparison.Ordinal) ? "Bù" : name.StartsWith("Tết", StringComparison.Ordinal) ? "Tết" : "Lễ";
+
+    /// <summary>DECISIONS 52: name of the holiday on <paramref name="d"/> ("Nghỉ lễ" when unnamed), null when not a holiday.</summary>
+    public static string? HolidayName(DateTime d, RuleContext ctx) =>
+        !IsHol(d, ctx) ? null : ctx.Settings.HolidayNames.FirstOrDefault(h => h.Date.Date == d.Date && h.Name != "")?.Name ?? "Nghỉ lễ";
+
     public static decimal BaseW(DateTime d, RuleContext ctx)
     {
         var w = d.DayOfWeek;

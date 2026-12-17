@@ -22,6 +22,7 @@ public static partial class TimesheetExcel
             return WebUtility.HtmlDecode(Tag().Replace(EmOpen().Replace(html, " "), "")).Trim();
         }
         if (cell.Missing) return "·";
+        if (cell.OffWhy == "" && AttendanceRules.HolidayName(cell.Day, ctx) is { } hn) return AttendanceRules.HolidayShort(hn); // DECISIONS 52
         return cell.OffWhy != "" && cell.HasShift ? "–" : "";
     }
 
@@ -41,9 +42,11 @@ public static partial class TimesheetExcel
         foreach (var d in grid.Days)
         {
             ws.Cell(hr, col).Value = d.Day.ToString();
-            ws.Cell(hr - 1, col).Value = Fmt.Wd[(int)d.DayOfWeek];
+            var hol = AttendanceRules.HolidayName(d, grid.Ctx);
+            ws.Cell(hr - 1, col).Value = hol ?? Fmt.Wd[(int)d.DayOfWeek];
             ws.Cell(hr - 1, col).Style.Alignment.SetHorizontal(XLAlignmentHorizontalValues.Center);
-            if (AttendanceRules.Shift(d, grid.Ctx) == null) ws.Column(col).Style.Fill.SetBackgroundColor(XLColor.FromHtml("#EEEEEE"));
+            if (hol != null) ws.Column(col).Style.Fill.SetBackgroundColor(XLColor.FromHtml("#FFF3B0"));
+            else if (AttendanceRules.Shift(d, grid.Ctx) == null) ws.Column(col).Style.Fill.SetBackgroundColor(XLColor.FromHtml("#EEEEEE"));
             col++;
         }
         var firstTotal = col;

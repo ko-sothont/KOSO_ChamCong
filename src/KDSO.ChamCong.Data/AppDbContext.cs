@@ -77,6 +77,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
             Json(e.Property(x => x.Categories));
             Json(e.Property(x => x.JobTitles));
             Json(e.Property(x => x.Holidays));
+            Json(e.Property(x => x.HolidayNames));
             e.Property(x => x.UpdatedAt).HasDefaultValueSql("sysdatetimeoffset()");
         });
 

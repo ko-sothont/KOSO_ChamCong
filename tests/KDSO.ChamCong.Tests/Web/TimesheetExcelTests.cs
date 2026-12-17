@@ -70,6 +70,30 @@ public class TimesheetExcelTests
     }
 
     [Fact]
+    public void Holiday_column_is_yellow_and_named()
+    {
+        var s = new CompanySettings
+        {
+            Holidays = [new DateTime(2026, 11, 20)],
+            HolidayNames = [new NamedDay { Date = new DateTime(2026, 11, 20), Name = "Tết Nguyên đán" }],
+        };
+        var ctx = new RuleContext(s, DefaultSeed.LeaveTypes(), new DateTime(2026, 12, 17));
+        var g = Grid();
+        var grid = new MonthGrid
+        {
+            Ym = g.Ym, Days = g.Days, StdDays = g.StdDays, AnyNegativeType = true, WeekDays = g.WeekDays, Ctx = ctx,
+            Rows = [new GridRow { Emp = g.Rows[0].Emp, Summary = g.Rows[0].Summary,
+                Cells = g.Days.Select(d => new DayCell { Day = d, HasShift = AttendanceRules.Shift(d, ctx) != null }).ToList() }],
+        };
+        using var wb = new XLWorkbook(new MemoryStream(TimesheetExcel.Build(grid, null, new DateTime(2026, 11, 1))));
+        var ws = wb.Worksheet(1);
+        var col = Header(ws)["20"].Address.ColumnNumber;
+        Assert.Equal("Tết", ws.Cell(4, col).GetString());
+        Assert.Equal("Tết Nguyên đán", ws.Cell(2, col).GetString());
+        Assert.Equal(XLColor.FromHtml("#FFF3B0"), ws.Cell(4, col).Style.Fill.BackgroundColor);
+    }
+
+    [Fact]
     public void Closed_month_exports_the_frozen_numbers()
     {
         var g = Grid();

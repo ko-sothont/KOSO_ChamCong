@@ -30,7 +30,11 @@ else
             <label>Hạn gửi đơn OT: hết ngày … của tháng sau<input type="number" min="1" max="28" @bind="_f.OtReqDay" @bind:after="Save" /></label>
             <label>Đóng duyệt OT: hết ngày … của tháng sau<input type="number" min="1" max="28" @bind="_f.OtCloseDay" @bind:after="Save" /></label>
             <label>Hạn gửi bảng công: hết ngày … của tháng sau<input type="number" min="1" max="28" @bind="_f.SubDay" @bind:after="Save" /></label>
-            <label style="grid-column:1/-1">Ngày lễ, tết hưởng lương (mỗi dòng một ngày, dạng 30/04/2027)<textarea rows="4" class="settxt" @bind="_f.Holidays" @bind:after="Save"></textarea></label>
+            <label style="grid-column:1/-1">Ngày lễ, tết hưởng lương (mỗi dòng một ngày, dạng <code>30/04/2027 Ngày Giải phóng miền Nam</code>; tên lễ hiện ở Bảng công)<textarea rows="8" class="settxt" @bind="_f.Holidays" @bind:after="Save"></textarea></label>
+            <div style="grid-column:1/-1;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span>Lấy lịch nghỉ lễ, tết theo lịch nhà nước năm</span>
+                <select @bind="_holYear" aria-label="Năm lấy lịch nghỉ nhà nước">@for (var y = Access.Clock.Today.Year - 1; y <= Access.Clock.Today.Year + 2; y++) { <option value="@y">@y</option> }</select>
+                <button type="button" class="ghost" @onclick="AddStateHolidays">Lấy lịch nghỉ nhà nước</button>
+                <small class="sub" style="margin:0">Theo Bộ luật Lao động: Tết Dương lịch, Tết Nguyên đán 5 ngày, Giỗ Tổ, 30/4, 1/5, Quốc khánh 2 ngày; trùng thứ 7, Chủ nhật thì có ngày nghỉ bù. Kiểm tra lại theo thông báo của Chính phủ từng năm rồi sửa trực tiếp ở ô trên nếu cần.</small></div>
             <label style="grid-column:1/-1">Danh sách chức danh (mỗi dòng một chức danh)<textarea rows="5" class="settxt" @bind="_f.JobTitles" @bind:after="Save"></textarea></label>
             <label style="grid-column:1/-1">Hạng mục công việc (mỗi dòng một mục)<textarea rows="6" class="settxt" @bind="_f.Categories" @bind:after="Save"></textarea></label>
         </form>
@@ -94,6 +98,15 @@ else
     }
 
     private Task Save() => Run(() => Settings.SaveAsync(_f), "Đã lưu cài đặt");
+
+    private int _holYear = DateTime.Today.Year + 1;
+
+    /// <summary>DECISIONS 52: merge the public holidays of the chosen year into the list and save.</summary>
+    private Task AddStateHolidays()
+    {
+        _f.Holidays = SettingsService.MergeStateHolidays(_f.Holidays, _holYear);
+        return Run(() => Settings.SaveAsync(_f), $"Đã thêm lịch nghỉ lễ, tết năm {_holYear}");
+    }
 
     private async Task SaveLt(LeaveTypeForm t)
     {

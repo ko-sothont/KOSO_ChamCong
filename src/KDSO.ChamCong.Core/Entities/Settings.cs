@@ -27,6 +27,8 @@ public class CompanySettings
     public List<string> Categories { get; set; } = new();
     public List<string> JobTitles { get; set; } = new();
     public List<DateTime> Holidays { get; set; } = new();
+    /// <summary>DECISIONS 52: names of the holidays (column holiday_names, JSON). A date in Holidays without a name shows "Nghỉ lễ".</summary>
+    public List<NamedDay> HolidayNames { get; set; } = new();
     // Added (see DECISIONS.md): fields of the reference cfg missing in schema.sql
     public int SubDay { get; set; } = 3;
     public int SubFrom { get; set; } = 25;
@@ -55,4 +57,11 @@ public class LeaveType
 public class Owner
 {
     public string Email { get; set; } = "";
+}
+
+/// <summary>A dated name, e.g. a public holiday (stored in company_settings.holiday_names).</summary>
+public class NamedDay
+{
+    public DateTime Date { get; set; }
+    public string Name { get; set; } = "";
 }

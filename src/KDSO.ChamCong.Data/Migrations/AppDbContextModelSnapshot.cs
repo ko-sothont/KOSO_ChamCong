@@ -202,6 +202,11 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("int")
                         .HasColumnName("grace_min");
 
+                    b.Property<string>("HolidayNames")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)")
+                        .HasColumnName("holiday_names");
+
                     b.Property<string>("Holidays")
                         .IsRequired()
                         .HasColumnType("nvarchar(max)")
