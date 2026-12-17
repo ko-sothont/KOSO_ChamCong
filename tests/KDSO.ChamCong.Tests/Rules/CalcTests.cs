@@ -99,9 +99,9 @@ public class CalcTests
     }
 
     [Fact]
-    public void Month_negative_hours_add_adjustment_leave_but_ot_only_loses_the_adjustment()
+    public void Ot_smaller_than_adjustment_leave_offsets_hour_for_hour_and_the_rest_stays_in_negative_hours()
     {
-        // DECISIONS 47: Giờ âm = late not made up in ended weeks + Giờ âm ĐC; OT được tính = OT − Giờ âm ĐC only.
+        // DECISIONS 48: 1 h OT = 1 h Giờ âm ĐC. OT 2.5 h vs ĐC 4 h: 1.5 h ĐC left in Giờ âm, no OT left, Tổng giờ công = Giờ công.
         var recs = Recs(
             ("2026-12-07", Rec("08:15", "17:30")),                                                  // late 15′, never made up
             ("2026-12-08", new DayInput { Status = "R", LeaveFraction = 0.5m, HalfPart = "am", In = T("13:28"), Out = T("17:33") }), // ĐC 4 h
@@ -113,10 +113,40 @@ public class CalcTests
         var s = AttendanceRules.Summary(recs, AttendanceRules.MonthDays(2026, 12), _ => "", Ctx("2026-12-16"));
         Assert.Equal(0.25m, s.LateNeg);
         Assert.Equal(4m, s.Neg);
-        Assert.Equal(4.25m, s.NegAll);
-        Assert.Equal(-1.5m, s.OtNet);
+        Assert.Equal(2.5m, s.OtAll);
+        Assert.Equal(1.5m, s.NegLeft);
+        Assert.Equal(1.75m, s.NegAll);             // late 0.25 + ĐC left 1.5
+        Assert.Equal(0m, s.OtNet);
+        Assert.Equal(0m, s.Conv);
+        Assert.Equal(s.Hrs, s.TotalHrs);
         var row = KDSO.ChamCong.Core.Rules.CloseRow.From(s, "", false);
-        Assert.Equal(4.25m, row.NegAll);
+        Assert.Equal(1.75m, row.NegAll);
+        Assert.Equal(row.Hrs, row.TotalHrs);
+    }
+
+    [Fact]
+    public void Ot_larger_than_adjustment_leave_adds_the_surplus_to_total_hours()
+    {
+        // DECISIONS 48: OT 5 h vs ĐC 4 h: ĐC fully covered, 1 h OT left goes to Tổng giờ công (and Quy đổi OT).
+        var recs = Recs(
+            ("2026-12-08", new DayInput { Status = "R", LeaveFraction = 0.5m, HalfPart = "am", In = T("13:28"), Out = T("17:33") }), // ĐC 4 h
+            ("2026-12-09", new DayInput
+            {
+                In = T("08:00"), Out = T("22:30"), OtFrom = T("17:30"), OtTo = T("22:30"), OtRequestDate = D("2026-12-09"),
+                OtStatus = "ok", OtDecidedBy = "NV002",
+            }));                                                                                    // OT 5 h approved
+        var ctx = Ctx("2026-12-16");
+        var s = AttendanceRules.Summary(recs, AttendanceRules.MonthDays(2026, 12), _ => "", ctx);
+        var fullConv = 5m * ctx.Settings.OtRatesDay[0] / 100m;
+        Assert.Equal(5m, s.OtAll);
+        Assert.Equal(0m, s.NegLeft);
+        Assert.Equal(0m, s.NegAll);
+        Assert.Equal(1m, s.OtNet);
+        Assert.Equal(fullConv / 5m, s.Conv);       // conversion on the 1 h left
+        Assert.Equal(s.Hrs + 1m, s.TotalHrs);
+        var row = KDSO.ChamCong.Core.Rules.CloseRow.From(s, "", false);
+        Assert.Equal(row.Hrs + 1m, row.TotalHrs);
+        Assert.Equal(0m, row.NegAll);
     }
 
     [Fact]

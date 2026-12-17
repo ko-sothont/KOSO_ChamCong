@@ -369,6 +369,8 @@ public static class AttendanceRules
                                           || ctx.LeaveTypeOf(kv.Key)?.Negative == true).Sum(kv => kv.Value) + s.Hol;
         s.P = s.Lv.TryGetValue("P", out var p) ? p : 0;
         s.Hrs = s.Mins / 60m + s.Ph;
+        // DECISIONS 48: OT used to cover Giờ âm ĐC is not converted; Quy đổi OT is on the OT left.
+        if (s.OtAll > 0) s.Conv = s.Conv * s.OtNet / s.OtAll;
         return s;
     }
 

@@ -127,8 +127,12 @@ public sealed class MonthSummary
     public decimal Neg { get; set; }
     /// <summary>Late hours not made up in weeks that have ended (DECISIONS 45).</summary>
     public decimal LateNeg { get; set; }
-    /// <summary>Giờ âm (DECISIONS 47): late not made up + Giờ âm ĐC. OT only loses Giờ âm ĐC (see OtNet).</summary>
-    public decimal NegAll => LateNeg + Neg;
+    /// <summary>Giờ âm (DECISIONS 47/48): late not made up + Giờ âm ĐC left after OT offset.</summary>
+    public decimal NegAll => LateNeg + NegLeft;
+    /// <summary>DECISIONS 48: Giờ âm ĐC not covered by approved OT (1 h OT = 1 h ĐC).</summary>
+    public decimal NegLeft => Math.Max(0, Neg - OtAll);
+    /// <summary>Tổng giờ công (DECISIONS 48): Giờ công + OT left after covering Giờ âm ĐC.</summary>
+    public decimal TotalHrs => Hrs + OtNet;
     public decimal Cong { get; set; }
     public int Mins { get; set; }
     public int Ot { get; set; }
@@ -146,7 +150,8 @@ public sealed class MonthSummary
     public decimal Conv { get; set; }
     public decimal OtAll { get; set; }
     public decimal Hrs { get; set; }
-    public decimal OtNet => OtAll - Neg;
+    /// <summary>OT được tính (DECISIONS 48): approved OT left after covering Giờ âm ĐC hour for hour, never below 0.</summary>
+    public decimal OtNet => Math.Max(0, OtAll - Neg);
 }
 
 public static class Fmt

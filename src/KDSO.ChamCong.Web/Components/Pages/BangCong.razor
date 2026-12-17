@@ -62,6 +62,7 @@
                 @if (_grid.AnyNegativeType) { <th class="sh" title="Giờ âm của đơn Nghỉ điều chỉnh">Giờ âm ĐC</th> }
                 <th class="sh" title="Giờ đi muộn không bù được trong tuần (chuyển vào khi tuần kết thúc) + Giờ âm ĐC. OT chỉ trừ Giờ âm ĐC">Giờ âm</th>
                 <th class="sh" title="Giờ đi muộn chưa bù trong tuần @Fmt.Dm(_grid.WeekDays[0])–@Fmt.Dm(_grid.WeekDays[^1]). Ở lại sau giờ ra ca các ngày khác trong tuần để bù (tối đa @_grid.Ctx.Settings.LateMakeupMax phút mỗi ngày muộn). Hết Chủ nhật không cộng dồn sang tuần sau.">H âm tuần</th>
+                <th class="sh" title="Giờ công + OT còn dư sau khi bù Giờ âm ĐC (1 giờ OT bù 1 giờ nghỉ điều chỉnh)">Tổng giờ công</th>
             </tr></thead>
             <tbody>
                 @foreach (var row in _grid.Rows)
@@ -87,8 +88,9 @@
                             <td class="n @Ed(cr, "otAll").Cls" title="@Ed(cr, "otAll").Tip">@Fmt.Num(cv.OtAll)@if (cv.OtWait > 0) {<small style="color:var(--amber)"> +@Fmt.Num(cv.OtWait)</small>}</td>
                             <td class="n @Ed(cr, "late").Cls" title="@Ed(cr, "late").Tip">@Fmt.Num(cv.Late)</td><td class="n">@Fmt.Num(cv.P)</td><td class="n @Ed(cr, "v").Cls" title="@Ed(cr, "v").Tip">@Fmt.Num(cv.V)</td>
                             @if (_grid.AnyNegativeType) { <td class="n @Ed(cr, "neg").Cls" title="@Ed(cr, "neg").Tip" style="color:#7b3fb0">@(cv.Neg != 0 ? "−" + Fmt.Num(cv.Neg) : "")</td> }
-                            <td class="n @Ed(cr, "lateNeg").Cls" title="@NegTip(Ed(cr, "lateNeg").Tip, cv.LateNeg, cv.Neg)" style="color:var(--red)">@(cv.NegAll != 0 ? "−" + Fmt.Num2(cv.NegAll) : "")</td>
+                            <td class="n @Ed(cr, "lateNeg").Cls" title="@NegTip(Ed(cr, "lateNeg").Tip, cv.LateNeg, cv.Neg, cv.OtAll)" style="color:var(--red)">@(cv.NegAll != 0 ? "−" + Fmt.Num2(cv.NegAll) : "")</td>
                             @WeekNegCell(row)
+                            <td class="n k" title="Giờ công @Fmt.Num(cv.Hrs) + OT dư @Fmt.Num(cv.NetOt)">@Fmt.Num(cv.TotalHrs)</td>
                         }
                         else
                         {
@@ -96,8 +98,9 @@
                         <td class="n">@Fmt.Num(s.OtAll)@if (s.OtWait > 0) {<small style="color:var(--amber)"> +@Fmt.Num(s.OtWait)</small>}</td>
                         <td class="n">@s.Late</td><td class="n">@Fmt.Num(s.P)</td><td class="n">@Fmt.Num(s.V)</td>
                         @if (_grid.AnyNegativeType) { <td class="n" style="color:#7b3fb0">@(s.Neg != 0 ? "−" + Fmt.Num(s.Neg) : "")</td> }
-                        <td class="n" title="@NegTip("", s.LateNeg, s.Neg)" style="color:var(--red)">@(s.NegAll != 0 ? "−" + Fmt.Num2(s.NegAll) : "")</td>
+                        <td class="n" title="@NegTip("", s.LateNeg, s.Neg, s.OtAll)" style="color:var(--red)">@(s.NegAll != 0 ? "−" + Fmt.Num2(s.NegAll) : "")</td>
                         @WeekNegCell(row)
+                        <td class="n k" title="Giờ công @Fmt.Num(s.Hrs) + OT dư @Fmt.Num(s.OtNet)">@Fmt.Num(s.TotalHrs)</td>
                         }
                     </tr>
                 }
@@ -182,8 +185,8 @@
 
 @code {
     // DECISIONS 44: late not yet made up this week, red while owed, back to 0 once made up.
-    private static string NegTip(string? ed, decimal late, decimal neg) =>
-        (string.IsNullOrEmpty(ed) ? "" : ed + "\n") + $"Đi trễ chưa bù {Fmt.Num2(late)} giờ + Giờ âm ĐC {Fmt.Num2(neg)} giờ";
+    private static string NegTip(string? ed, decimal late, decimal neg, decimal ot) =>
+        (string.IsNullOrEmpty(ed) ? "" : ed + "\n") + $"Đi trễ chưa bù {Fmt.Num2(late)} giờ + Giờ âm ĐC còn lại {Fmt.Num2(Math.Max(0, neg - ot))} giờ (ĐC {Fmt.Num2(neg)} − OT bù {Fmt.Num2(Math.Min(neg, ot))})";
 
     private RenderFragment WeekNegCell(GridRow row) => @<td class="n" style="@(row.WeekNeg > 0 ? "color:var(--red);font-weight:600" : "color:var(--mute)")">@Fmt.Num2(row.WeekNeg)</td>;
 

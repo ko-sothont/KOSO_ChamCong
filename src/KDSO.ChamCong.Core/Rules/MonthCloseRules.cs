@@ -31,14 +31,16 @@ public sealed class CloseRow
     /// <summary>Admin adjustments per field (reference row.ed).</summary>
     public Dictionary<string, CloseEdit>? Ed { get; set; }
 
-    public decimal NetOt => OtNet ?? OtAll - Neg;
-    /// <summary>Giờ âm (DECISIONS 47): late not made up + Giờ âm ĐC.</summary>
-    public decimal NegAll => LateNeg + Neg;
+    public decimal NetOt => OtNet ?? Math.Max(0, OtAll - Neg);
+    /// <summary>Giờ âm (DECISIONS 47/48): late not made up + Giờ âm ĐC not covered by OT.</summary>
+    public decimal NegAll => LateNeg + Math.Max(0, Neg - OtAll);
+    /// <summary>Tổng giờ công (DECISIONS 48): Giờ công + OT được tính.</summary>
+    public decimal TotalHrs => Hrs + NetOt;
 
     public static CloseRow From(MonthSummary s, string sub, bool subAuto) => new()
     {
         Cong = s.Cong, Paid = s.Paid, Hrs = s.Hrs, Ph = s.Ph, Mins = s.Mins, Hol = s.Hol, Neg = s.Neg, LateNeg = s.LateNeg,
-        OtAll = s.OtAll, OtNet = s.OtAll - s.Neg, OtWait = s.OtWait, Conv = s.Conv, V = s.V, P = s.P,
+        OtAll = s.OtAll, OtNet = s.OtNet, OtWait = s.OtWait, Conv = s.Conv, V = s.V, P = s.P,
         Late = s.Late, Adj = s.Adj, Lv = new Dictionary<string, decimal>(s.Lv), Sub = sub, SubAuto = subAuto,
     };
 
