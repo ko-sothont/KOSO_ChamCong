@@ -125,8 +125,10 @@ public sealed class MonthSummary
     public decimal Ph { get; set; }
     /// <summary>Giờ âm ĐC: hours of Nghỉ điều chỉnh (adjustment leave).</summary>
     public decimal Neg { get; set; }
-    /// <summary>Giờ âm (DECISIONS 45): late hours not made up in weeks that have ended.</summary>
+    /// <summary>Late hours not made up in weeks that have ended (DECISIONS 45).</summary>
     public decimal LateNeg { get; set; }
+    /// <summary>Giờ âm (DECISIONS 47): late not made up + Giờ âm ĐC. OT only loses Giờ âm ĐC (see OtNet).</summary>
+    public decimal NegAll => LateNeg + Neg;
     public decimal Cong { get; set; }
     public int Mins { get; set; }
     public int Ot { get; set; }

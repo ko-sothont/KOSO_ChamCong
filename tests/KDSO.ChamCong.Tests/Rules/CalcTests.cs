@@ -88,6 +88,27 @@ public class CalcTests
     }
 
     [Fact]
+    public void Month_negative_hours_add_adjustment_leave_but_ot_only_loses_the_adjustment()
+    {
+        // DECISIONS 47: Giờ âm = late not made up in ended weeks + Giờ âm ĐC; OT được tính = OT − Giờ âm ĐC only.
+        var recs = Recs(
+            ("2026-12-07", Rec("08:15", "17:30")),                                                  // late 15′, never made up
+            ("2026-12-08", new DayInput { Status = "R", LeaveFraction = 0.5m, HalfPart = "am", In = T("13:28"), Out = T("17:33") }), // ĐC 4 h
+            ("2026-12-09", new DayInput
+            {
+                In = T("08:00"), Out = T("20:00"), OtFrom = T("17:30"), OtTo = T("20:00"), OtRequestDate = D("2026-12-09"),
+                OtStatus = "ok", OtDecidedBy = "NV002",
+            }));                                                                                    // OT 2.5 h approved
+        var s = AttendanceRules.Summary(recs, AttendanceRules.MonthDays(2026, 12), _ => "", Ctx("2026-12-16"));
+        Assert.Equal(0.25m, s.LateNeg);
+        Assert.Equal(4m, s.Neg);
+        Assert.Equal(4.25m, s.NegAll);
+        Assert.Equal(-1.5m, s.OtNet);
+        var row = KDSO.ChamCong.Core.Rules.CloseRow.From(s, "", false);
+        Assert.Equal(4.25m, row.NegAll);
+    }
+
+    [Fact]
     public void A5_week_makeup()
     {
         var recs = Recs(("2026-11-02", Rec("08:20", "17:30")), ("2026-11-04", Rec("08:00", "17:50")));

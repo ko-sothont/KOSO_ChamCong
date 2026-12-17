@@ -32,6 +32,8 @@ public sealed class CloseRow
     public Dictionary<string, CloseEdit>? Ed { get; set; }
 
     public decimal NetOt => OtNet ?? OtAll - Neg;
+    /// <summary>Giờ âm (DECISIONS 47): late not made up + Giờ âm ĐC.</summary>
+    public decimal NegAll => LateNeg + Neg;
 
     public static CloseRow From(MonthSummary s, string sub, bool subAuto) => new()
     {
@@ -106,7 +108,7 @@ public static class MonthCloseRules
     {
         new KeyValuePair<string, string>("cong", "Công làm"), new KeyValuePair<string, string>("paid", "Hưởng lương"),
         new KeyValuePair<string, string>("hrs", "Tổng giờ công"), new KeyValuePair<string, string>("neg", "Giờ âm ĐC"),
-        new KeyValuePair<string, string>("lateNeg", "Giờ âm"),
+        new KeyValuePair<string, string>("lateNeg", "Giờ âm đi trễ"),
         new KeyValuePair<string, string>("otAll", "OT đã duyệt"), new KeyValuePair<string, string>("otNet", "OT được tính"),
         new KeyValuePair<string, string>("v", "Vắng"), new KeyValuePair<string, string>("late", "Lần đi muộn"),
     };
