@@ -1,5 +1,6 @@
 using KDSO.ChamCong.Data;
 using KDSO.ChamCong.Data.Services;
+using Microsoft.EntityFrameworkCore;
 
 namespace KDSO.ChamCong.Web;
 
@@ -22,6 +23,15 @@ public sealed class MonthCloseWorker(IServiceScopeFactory scopes, ILogger<MonthC
                 using var scope = scopes.CreateScope();
                 var locked = await EmployeeService.LockLeftAsync(scope.ServiceProvider.GetRequiredService<AppDbContext>(), scope.ServiceProvider.GetRequiredService<VnClock>().Today);
                 if (locked > 0) log.LogInformation("Locked {Count} left employee(s)", locked);
+                var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+                var ctx = new KDSO.ChamCong.Core.Rules.RuleContext(await db.CompanySettings.AsNoTracking().FirstAsync(ct),
+                    await db.LeaveTypes.AsNoTracking().ToListAsync(ct), scope.ServiceProvider.GetRequiredService<VnClock>().Today);
+                var warned = await AttendanceService.RemindWeekNegAsync(db, ctx);
+                if (warned > 0)
+                {
+                    log.LogInformation("H âm tuần reminder sent to {Count} employee(s)", warned);
+                    scope.ServiceProvider.GetRequiredService<ChangeNotifier>().Publish(new ChangeEvent("notifications", null, null));
+                }
                 var closed = await RunOnceAsync(scope.ServiceProvider);
                 if (closed.Count > 0) log.LogInformation("Auto close: {Months}", string.Join(", ", closed));
             }

@@ -305,6 +305,9 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
             if (lateWait > 0)
                 list.Add(new TodoItem($"{lateWait} đơn đi trễ đang chờ bạn duyệt.", "", "Mở để duyệt", "/#duyet-di-tre"));
         }
+        // DECISIONS 51: last working day of the week with H âm tuần left.
+        if (AttendanceRules.IsWeekNegWarnDay(today, ctx) && (await AttendanceService.WeekNegOfAsync(db, ctx, [id])).TryGetValue(id, out var wn))
+            list.Add(new TodoItem($"Giờ âm tuần của bạn vẫn còn {Fmt.Num2(wn)} giờ.", " Hôm nay là ngày làm cuối của tuần: không bù thì tuần sau sẽ không được bù (chuyển vào Giờ âm).", "Xem Bảng công", "/bang-cong"));
         if (myPending > 0)
             list.Add(new TodoItem($"{myPending} lượt OT của bạn chưa được duyệt.", " Hãy nhắc người duyệt.", "Mở Bảng công tháng", "/bang-cong"));
 
@@ -313,8 +316,8 @@ public sealed class OverviewService(AppDbContext db, AccessService access, Atten
         {
             var si = await SubInfoAsync(id, ym, ctx);
             if (si.State == "open")
-                list.Add(new TodoItem($"Bạn chưa gửi bảng công tháng {int.Parse(ym[5..])}/{ym[..4]}.", $" Hạn: hết {Fmt.Dm(si.Deadline)}.",
-                    "Gửi bảng công", "/bang-cong"));
+                list.Add(new TodoItem($"Bạn chưa chốt giờ công tháng {int.Parse(ym[5..])}/{ym[..4]}.", $" Hạn: hết {Fmt.Dm(si.Deadline)}.",
+                    "Chốt giờ công", "/bang-cong"));
         }
         return list;
     }

@@ -362,6 +362,49 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         access.IsLeft(e.Id) ? "left" : access.PauseOn(e.Id, access.Clock.Today) != null ? "pause" : "active";
 
     /// <summary>Month grid for visible employees (reference renderGrid + summary). Optional single employee.</summary>
+    /// <summary>H âm tuần (hours) of each employee for the week segment of <c>ctx.Today</c>, only those above 0.</summary>
+    public static async Task<Dictionary<int, decimal>> WeekNegOfAsync(AppDbContext db, RuleContext ctx, IReadOnlyCollection<int> ids)
+    {
+        var seg = AttendanceRules.WeekSegment(ctx.Today);
+        DateTime a = seg[0], b = seg[^1];
+        var recs = await db.Attendance.AsNoTracking().Include(r => r.Ot)
+            .Where(r => ids.Contains(r.EmployeeId) && r.WorkDate >= a && r.WorkDate <= b).ToListAsync();
+        var res = new Dictionary<int, decimal>();
+        foreach (var g in recs.GroupBy(r => r.EmployeeId))
+        {
+            var inputs = g.ToDictionary(r => r.WorkDate, r => ToInput(r));
+            var h = AttendanceRules.WeekNeg(d => inputs.TryGetValue(d, out var r) ? r : null, ctx.Today, ctx);
+            if (h > 0) res[g.Key] = h;
+        }
+        return res;
+    }
+
+    public static string WeekNegWarnText(decimal hours, DateTime today) =>
+        $"Giờ âm tuần của bạn vẫn còn {Fmt.Num2(hours)} giờ (đi trễ chưa bù). Hôm nay {Fmt.Dm(today)} là ngày làm cuối của tuần: " +
+        "hãy ở lại sau giờ ra ca để bù, không bù thì tuần sau sẽ không được bù và số giờ này chuyển vào Giờ âm.";
+
+    /// <summary>DECISIONS 51: on the week's last working day, one bell notification per employee with H âm tuần left.
+    /// Run by the hourly worker; returns how many were added.</summary>
+    public static async Task<int> RemindWeekNegAsync(AppDbContext db, RuleContext ctx)
+    {
+        var today = ctx.Today;
+        if (!AttendanceRules.IsWeekNegWarnDay(today, ctx)) return 0;
+        var emps = await db.Employees.AsNoTracking().Where(e => e.Status != UserStatus.Locked).ToListAsync();
+        var ids = emps.Where(e => !e.IsLeftOn(today)).Select(e => e.Id).ToList();
+        var owed = await WeekNegOfAsync(db, ctx, ids);
+        var key = "weekneg:" + today.ToString("yyyy-MM-dd");
+        var done = await db.Notifications.Where(n => n.Kind == "weekneg" && n.Ref == key).Select(n => n.ToEmp).ToListAsync();
+        var n0 = 0;
+        foreach (var (id, h) in owed)
+        {
+            if (done.Contains(id)) continue;
+            FeedService.Notify(db, id, null, "weekneg", WeekNegWarnText(h, today), key);
+            n0++;
+        }
+        if (n0 > 0) await db.SaveChangesAsync();
+        return n0;
+    }
+
     public async Task<MonthGrid> GetMonthAsync(string ym, int? empId = null)
     {
         await access.LoadAsync();

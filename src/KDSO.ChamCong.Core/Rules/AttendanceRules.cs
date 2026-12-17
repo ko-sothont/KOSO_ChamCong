@@ -268,6 +268,11 @@ public static class AttendanceRules
     public static decimal WeekNeg(Func<DateTime, DayInput?> recOf, DateTime ds, RuleContext ctx) =>
         WeekSegment(ds).Sum(d => CalcW(recOf, d, ctx)?.LateOwed ?? 0) / 60m;
 
+    /// <summary>DECISIONS 51: the last working day of the week segment (Friday, or the last working day of the month when
+    /// the month ends mid-week): the day an employee is warned that H âm tuần will not be made up next week.</summary>
+    public static bool IsWeekNegWarnDay(DateTime d, RuleContext ctx) =>
+        Shift(d, ctx) != null && WeekSegment(d).Where(x => x > d.Date).All(x => Shift(x, ctx) == null);
+
     /// <summary>calc plus week make-up of late minutes.</summary>
     public static DayResult? CalcW(Func<DateTime, DayInput?> recOf, DateTime ds, RuleContext ctx)
     {
