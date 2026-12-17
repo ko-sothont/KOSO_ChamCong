@@ -88,6 +88,17 @@ public class CalcTests
     }
 
     [Fact]
+    public void Late_cannot_be_made_up_by_days_of_the_next_month_even_in_the_same_week()
+    {
+        // Mon 30/11 late 20′, Tue 01/12 (same Mon–Sun week) stays 20′ longer: 30/11 still owes 20′.
+        var recs = Recs(("2026-11-30", Rec("08:20", "17:30")), ("2026-12-01", Rec("08:00", "17:50")));
+        var c = AttendanceRules.CalcW(recs, D("2026-11-30"), Ctx("2026-12-17"))!;
+        Assert.Equal(20, c.Late);
+        Assert.Equal(1m / 3m, AttendanceRules.WeekNeg(recs, D("2026-11-30"), Ctx("2026-12-17")));
+        Assert.Equal(0m, AttendanceRules.WeekNeg(recs, D("2026-12-01"), Ctx("2026-12-17")));
+    }
+
+    [Fact]
     public void Month_negative_hours_add_adjustment_leave_but_ot_only_loses_the_adjustment()
     {
         // DECISIONS 47: Giờ âm = late not made up in ended weeks + Giờ âm ĐC; OT được tính = OT − Giờ âm ĐC only.
