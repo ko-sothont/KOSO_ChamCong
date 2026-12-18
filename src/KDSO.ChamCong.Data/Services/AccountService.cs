@@ -121,11 +121,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
             var c = await users.CreateAsync(u);
             if (!c.Succeeded) return string.Join(" ", c.Errors.Select(x => x.Description));
         }
-        foreach (var v in users.PasswordValidators)
-        {
-            var ok = await v.ValidateAsync(users, u, password);
-            if (!ok.Succeeded) return string.Join(" ", ok.Errors.Select(x => x.Description));
-        }
+        if (await PolicyProblemAsync(u, password) is { } bad) return bad;
         if (await users.HasPasswordAsync(u)) await users.RemovePasswordAsync(u);
         var r = await users.AddPasswordAsync(u, password);
         if (!r.Succeeded) return string.Join(" ", r.Errors.Select(x => x.Description));
@@ -142,6 +138,23 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         await users.UpdateAsync(u);
         await users.UpdateSecurityStampAsync(u);
         await LogAsync(employeeId, before, "Admin đặt mật khẩu");
+        return null;
+    }
+
+    /// <summary>DECISIONS 58: why a password would be refused (confirmation, password policy), or null when it is fine.</summary>
+    public async Task<string?> PasswordProblemAsync(string password, string confirm)
+    {
+        if (password != confirm) return "Mật khẩu nhập lại không khớp";
+        return await PolicyProblemAsync(new AppUser { UserName = "check@local", Email = "check@local" }, password);
+    }
+
+    private async Task<string?> PolicyProblemAsync(AppUser u, string password)
+    {
+        foreach (var v in users.PasswordValidators)
+        {
+            var ok = await v.ValidateAsync(users, u, password);
+            if (!ok.Succeeded) return string.Join(" ", ok.Errors.Select(x => x.Description));
+        }
         return null;
     }
 

@@ -141,6 +141,17 @@ public sealed class AccountAdminTests : IAsyncLifetime
         Assert.Equal(LoginCheck.Unknown, (await As("NV001").ExternalSignInAsync("nv002@demo.local", "Google", "g-2")).Check);
     }
 
+    // DECISIONS 58: the "Thêm nhân viên mới" form checks the password before the employee is saved.
+    [Fact]
+    public async Task Password_problem_is_checked_before_saving()
+    {
+        var acc = As("NV001");
+        Assert.Null(await acc.PasswordProblemAsync("matkhau456", "matkhau456"));
+        Assert.Equal("Mật khẩu nhập lại không khớp", await acc.PasswordProblemAsync("matkhau456", "khac12345"));
+        Assert.NotNull(await acc.PasswordProblemAsync("abc", "abc"));
+        Assert.NotNull(await acc.PasswordProblemAsync("matkhauchu", "matkhauchu")); // needs a digit
+    }
+
     [Fact]
     public async Task Set_password_checks_confirmation_policy_and_admin_rights()
     {

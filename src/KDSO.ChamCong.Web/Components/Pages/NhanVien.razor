@@ -14,7 +14,7 @@
 else
 {
     <PageHead Icon="users" Title="Nhân viên & phân quyền" />
-    <p class="sub">Danh sách nhân viên hiện tại. Bấm <b>Sửa</b> ở cuối dòng để chỉnh thông tin; mỗi lần sửa đều lưu lại ai sửa, lúc nào, sửa gì. Mỗi người đăng nhập bằng email khai ở đây, sau khi kích hoạt bằng mã do Admin cấp.</p>
+    <p class="sub">Danh sách nhân viên hiện tại. Bấm <b>Sửa</b> ở cuối dòng để chỉnh thông tin; mỗi lần sửa đều lưu lại ai sửa, lúc nào, sửa gì. Mỗi người đăng nhập bằng email khai ở đây với mật khẩu Admin đặt khi thêm nhân viên (hoặc bấm <b>Đặt mật khẩu</b> trong hộp Sửa), bằng Google, hoặc tự kích hoạt bằng mã do Admin cấp.</p>
     <div class="etool"><button type="button" @onclick="OpenNew">+ Thêm nhân viên mới</button>
         <input type="search" @bind="_q" @bind:event="oninput" placeholder="Tìm theo tên, mã, SĐT, chức danh…" aria-label="Tìm nhân viên" /><span>@Shown().Count nhân viên</span></div>
     <div class="scroll etw"><table class="etbl">
@@ -66,13 +66,23 @@ else
         <label><input type="checkbox" @bind="_f.IsGm" /> Quản lý chung</label>
         <label><input type="checkbox" @bind="_f.IsPm" /> PM</label>
     </div>
+    @if (_f.IsNew)
+    {
+        <div class="bal">
+            <b>Mật khẩu đăng nhập</b> <span class="sub">(tên đăng nhập là email ở trên)</span>
+            <div class="row" style="margin-top:8px">
+                <label>Mật khẩu<input type="password" @bind="_pw" autocomplete="new-password" minlength="8" /></label>
+                <label>Nhập lại mật khẩu<input type="password" @bind="_pw2" autocomplete="new-password" minlength="8" /></label></div>
+            <div class="sub" style="font-size:13px">Ít nhất 8 ký tự, có chữ số. Lưu xong nhân viên đăng nhập được ngay bằng email + mật khẩu này. Để trống nếu nhân viên đăng nhập bằng Google hoặc tự kích hoạt bằng mã.</div>
+        </div>
+    }
     @if (!_f.IsNew)
     {
         <div class="bal">
             <b>Tài khoản:</b> @_acc.GetValueOrDefault(_f.Id)
             <div class="btns" style="justify-content:flex-start;margin-top:8px">
                 <button type="button" class="ghost" @onclick="IssueCode">Cấp mã kích hoạt</button>
-                <button type="button" class="ghost" @onclick="Reset">Đặt lại mật khẩu</button>
+                <button type="button" class="ghost" @onclick="() => { _showPw = !_showPw; _pw = _pw2 = null; }">Đặt mật khẩu</button>
                 @if (Access.IsLeft(_f.Id)) { <button type="button" class="ghost" @onclick="Return">Đi làm lại</button> }
                 else { <button type="button" class="ghost" @onclick="() => _showExit = !_showExit">Nghỉ việc…</button> }
                 @if (_f.Id != Access.MeEmp()) { <button type="button" class="ghost delbtn" @onclick="AskDelete">Xoá nhân viên…</button> }
@@ -80,6 +90,14 @@ else
             @if (_code != null)
             {
                 <div class="okmsg" style="margin-top:8px">Mã kích hoạt cho @_f.Email (hiệu lực 7 ngày, chỉ hiện một lần):<div class="code6">@_code</div>Gửi mã này cho nhân viên. Nhân viên vào trang <b>/kich-hoat</b>, nhập email, mã và tự đặt mật khẩu.</div>
+            }
+            @if (_showPw)
+            {
+                <div class="row" style="margin-top:8px">
+                    <label>Mật khẩu mới<input type="password" @bind="_pw" autocomplete="new-password" minlength="8" /></label>
+                    <label>Nhập lại mật khẩu<input type="password" @bind="_pw2" autocomplete="new-password" minlength="8" /></label></div>
+                <div class="sub" style="font-size:13px">Ít nhất 8 ký tự, có chữ số. Nhân viên đăng nhập ngay bằng @(_f.Email ?? "email") + mật khẩu này; mật khẩu cũ (nếu có) bị thay.</div>
+                <div class="btns"><button type="button" @onclick="SavePw">Lưu mật khẩu</button></div>
             }
             @if (_showExit)
             {
@@ -158,31 +176,57 @@ else
 
     private async Task OpenNewCore()
     {
-        Error = null; _code = null; _showExit = false; _hist = [];
+        Error = null; _code = null; _showExit = false; _showPw = false; _pw = _pw2 = null; _hist = [];
         _f = new EmployeeForm { IsNew = true, Code = await Emps.NextCodeAsync(), JoinDate = Access.Clock.Today };
         await ShowDialog("edlg");
     }
 
     private async Task OpenEditCore(Employee e)
     {
-        Error = null; _code = null; _showExit = false;
+        Error = null; _code = null; _showExit = false; _showPw = false; _pw = _pw2 = null;
         _f = EmployeeForm.From(e);
         _hist = await Emps.HistoryAsync(e.Id);
         _exitDay = Access.Clock.Today;
         await ShowDialog("edlg");
     }
 
+    private string? _pw, _pw2;
+    private bool _showPw;
+
     private async Task Save()
     {
-        if (await Run(() => Emps.SaveAsync(_f), "Đã lưu nhân viên"))
+        var withPw = _f.IsNew && !string.IsNullOrEmpty(_pw + _pw2);
+        if (withPw)
         {
-            if (_f.IsNew) { _f.IsNew = false; _hist = await Emps.HistoryAsync(_f.Id); }
-            else await CloseDialog("edlg");
+            // Check the password first so a bad one does not leave a half-created employee.
+            Error = string.IsNullOrWhiteSpace(_f.Email) ? "Cần nhập email để làm tên đăng nhập" : await Accounts.PasswordProblemAsync(_pw ?? "", _pw2 ?? "");
+            if (Error != null) { Toaster?.Show(Error); return; }
         }
+        if (!await Run(() => Emps.SaveAsync(_f), withPw ? null : "Đã lưu nhân viên")) return;
+        if (withPw)
+        {
+            string? err = null;
+            if (await Run(async () => err = await Accounts.SetPasswordAsync(_f.Id, _pw!, _pw2!)))
+            {
+                if (err == null) Toaster?.Show($"Đã lưu nhân viên. Đăng nhập bằng {_f.Email} và mật khẩu vừa đặt");
+                else { Error = "Đã lưu nhân viên nhưng chưa đặt được mật khẩu: " + err; Toaster?.Show(Error); }
+            }
+        }
+        _pw = _pw2 = null;
+        if (_f.IsNew) { _f.IsNew = false; _hist = await Emps.HistoryAsync(_f.Id); }
+        else await CloseDialog("edlg");
+    }
+
+    private async Task SavePw()
+    {
+        string? err = null;
+        if (!await Run(async () => err = await Accounts.SetPasswordAsync(_f.Id, _pw ?? "", _pw2 ?? ""))) return;
+        if (err != null) { Error = err; Toaster?.Show(err); return; }
+        _showPw = false; _pw = _pw2 = null;
+        Toaster?.Show($"Đã đặt mật khẩu. Nhân viên đăng nhập bằng {_f.Email} và mật khẩu này");
     }
 
     private Task IssueCode() => Run(async () => _code = await Accounts.IssueActivationCodeAsync(_f.Id));
-    private Task Reset() => Run(async () => _code = await Accounts.ResetAsync(_f.Id), "Đã đặt lại mật khẩu, tài khoản chờ kích hoạt lại");
     private Task Exit() => Run(async () => { await Emps.ExitAsync(_f.Id, _exitDay, _exitKind, _exitWhy); _showExit = false; }, "Đã ghi nghỉ việc");
     private Task Return() => Run(() => Emps.CancelExitAsync(_f.Id), "Đã chuyển về Đang làm");
 
