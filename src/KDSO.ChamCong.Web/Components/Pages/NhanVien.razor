@@ -3,6 +3,7 @@
 @inherits PageBase
 @inject EmployeeService Emps
 @inject AccountService Accounts
+@inject ChangeNotifier Notifier
 
 <PageTitle>Nhân viên · Chấm công</PageTitle>
 
@@ -57,6 +58,7 @@ else
                 <button type="button" class="ghost" @onclick="Reset">Đặt lại mật khẩu</button>
                 @if (Access.IsLeft(_f.Id)) { <button type="button" class="ghost" @onclick="Return">Đi làm lại</button> }
                 else { <button type="button" class="ghost" @onclick="() => _showExit = !_showExit">Nghỉ việc…</button> }
+                @if (_f.Id != Access.MeEmp()) { <button type="button" class="ghost delbtn" @onclick='() => ShowDialog("deldlg")'>Xoá vĩnh viễn…</button> }
             </div>
             @if (_code != null)
             {
@@ -83,6 +85,16 @@ else
     @if (Error != null) { <div class="err">@Error</div> }
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("edlg")'>Đóng</button><button>Lưu</button></div>
 </form></dialog>
+
+<dialog id="deldlg" aria-labelledby="deldlg-h"><div class="lf">
+    <h3 id="deldlg-h">Xoá vĩnh viễn nhân viên?</h3>
+    <p>Bạn có chắc muốn xoá <b>@_f.Name</b> (@_f.Code@(string.IsNullOrEmpty(_f.Email) ? "" : " · " + _f.Email))?</p>
+    <p>Tất cả thông tin liên quan đến nhân viên này sẽ bị xoá hết, <b>kể cả tài khoản đăng nhập</b>: chấm công, tăng ca, nghỉ phép, đi trễ, lịch sử sửa hồ sơ, thông báo, bảng công đã chốt, dự án và công việc được giao.</p>
+    <div class="err" style="margin:0">Thao tác này không hoàn tác được.</div>
+    <p class="sub">Nếu chỉ muốn ngừng cho đăng nhập mà vẫn giữ lịch sử, hãy dùng <b>Nghỉ việc…</b>.</p>
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("deldlg")'>Huỷ</button>
+        <button type="button" class="delok" @onclick="DeleteForever">Xoá vĩnh viễn</button></div>
+</div></dialog>
 
 @code {
     private IReadOnlyList<Employee> _list = [];
@@ -153,4 +165,17 @@ else
     private Task Reset() => Run(async () => _code = await Accounts.ResetAsync(_f.Id), "Đã đặt lại mật khẩu, tài khoản chờ kích hoạt lại");
     private Task Exit() => Run(async () => { await Emps.ExitAsync(_f.Id, _exitDay, _exitKind, _exitWhy); _showExit = false; }, "Đã ghi nghỉ việc");
     private Task Return() => Run(() => Emps.CancelExitAsync(_f.Id), "Đã chuyển về Đang làm");
+
+    private async Task DeleteForever()
+    {
+        var id = _f.Id;
+        string? name = null;
+        await CloseDialog("deldlg");
+        if (await Run(async () => name = await Accounts.DeleteForeverAsync(id)))
+        {
+            Toaster?.Show($"Đã xoá vĩnh viễn {name}");
+            Notifier.Publish(new ChangeEvent("employees", id, null));
+            await CloseDialog("edlg");
+        }
+    }
 }

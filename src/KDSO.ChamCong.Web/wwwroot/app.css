@@ -387,3 +387,6 @@ dialog textarea{width:100%;height:220px;font:13px/1.4 ui-monospace,monospace;bor
 .gor{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:12px;margin:4px 0}.gor::before,.gor::after{content:"";flex:1;border-top:1px solid var(--line)}
 .gbtn{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;background:var(--card,Canvas);color:var(--ink);border:1px solid var(--line);font-weight:600}.gbtn:hover{border-color:var(--ink)}.gbtn:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
 .privacy{max-width:680px}.privacy h3{font-size:15px;margin:14px 0 4px}.privacy p{margin:0 0 6px;line-height:1.55}
+button.ghost.delbtn{color:var(--red);box-shadow:inset 0 0 0 1.5px var(--red)}
+button.delok{background:var(--red)}
+#deldlg{max-width:520px}#deldlg p{margin:0 0 10px;line-height:1.5}
