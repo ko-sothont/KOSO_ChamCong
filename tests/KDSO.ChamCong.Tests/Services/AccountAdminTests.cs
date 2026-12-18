@@ -108,6 +108,35 @@ public sealed class AccountAdminTests : IAsyncLifetime
         await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV001").LockAsync(E("NV001")));
     }
 
+    // DECISIONS 54: Admin sets the password directly, no activation code.
+    [Fact]
+    public async Task Admin_sets_a_password_and_the_account_is_active_without_a_code()
+    {
+        Assert.Equal(LoginCheck.NotActivated, await As("NV001").CheckAsync("nv003@demo.local"));
+        Assert.Null(await As("NV001").SetPasswordAsync(E("NV003"), "matkhau456", "matkhau456"));
+        Assert.Equal(LoginCheck.Ok, await As("NV001").CheckAsync("nv003@demo.local"));
+        var users = _sp.CreateScope().ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var u = await users.FindByEmailAsync("nv003@demo.local");
+        Assert.True(await users.CheckPasswordAsync(u!, "matkhau456"));
+        Assert.Equal(E("NV003"), u!.UserId);
+        Assert.Equal(AccountState.Active, (await As("NV001").AccountsAsync()).Single(r => r.EmpId == E("NV003")).State);
+
+        // Changing it again replaces the old password.
+        Assert.Null(await As("NV001").SetPasswordAsync(E("NV002"), "moi123456", "moi123456"));
+        u = await users.FindByEmailAsync("nv002@demo.local");
+        Assert.False(await users.CheckPasswordAsync(u!, "matkhau123"));
+        Assert.True(await users.CheckPasswordAsync(u!, "moi123456"));
+    }
+
+    [Fact]
+    public async Task Set_password_checks_confirmation_policy_and_admin_rights()
+    {
+        Assert.Equal("Mật khẩu nhập lại không khớp", await As("NV001").SetPasswordAsync(E("NV003"), "matkhau456", "khac12345"));
+        Assert.NotNull(await As("NV001").SetPasswordAsync(E("NV003"), "abc", "abc"));
+        Assert.Equal(LoginCheck.NotActivated, await As("NV001").CheckAsync("nv003@demo.local"));
+        await Assert.ThrowsAnyAsync<Exception>(() => As("NV002").SetPasswordAsync(E("NV003"), "matkhau456", "matkhau456"));
+    }
+
     // DECISIONS 53: Google sign-in, matched by the verified Google email against the employee list.
     [Fact]
     public async Task Google_sign_in_creates_and_links_the_account_without_activation_code()

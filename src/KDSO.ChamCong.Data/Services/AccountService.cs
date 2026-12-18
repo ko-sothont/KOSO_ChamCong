@@ -100,6 +100,51 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         return code;
     }
 
+    /// <summary>
+    /// DECISIONS 54: Admin sets the password of an employee directly; the account is active at once (no activation
+    /// code). Replaces an existing password and signs the person out everywhere. Returns an error text or null.
+    /// </summary>
+    public async Task<string?> SetPasswordAsync(int employeeId, string password, string confirm)
+    {
+        await access.LoadAsync();
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
+        if (password != confirm) return "Mật khẩu nhập lại không khớp";
+        var e = await db.Employees.AsNoTracking().FirstAsync(x => x.Id == employeeId);
+        if (string.IsNullOrEmpty(e.Email)) return "Nhân viên chưa có email";
+        if (e.IsLeftOn(access.Clock.Today)) return "Nhân viên đã nghỉ việc";
+        var email = e.Email.Trim().ToLowerInvariant();
+        var before = await StateOfAsync(email);
+        var u = await users.FindByEmailAsync(email);
+        if (u == null)
+        {
+            u = new AppUser { UserName = email, Email = email, EmailConfirmed = true };
+            var c = await users.CreateAsync(u);
+            if (!c.Succeeded) return string.Join(" ", c.Errors.Select(x => x.Description));
+        }
+        foreach (var v in users.PasswordValidators)
+        {
+            var ok = await v.ValidateAsync(users, u, password);
+            if (!ok.Succeeded) return string.Join(" ", ok.Errors.Select(x => x.Description));
+        }
+        if (await users.HasPasswordAsync(u)) await users.RemovePasswordAsync(u);
+        var r = await users.AddPasswordAsync(u, password);
+        if (!r.Succeeded) return string.Join(" ", r.Errors.Select(x => x.Description));
+        if (u.UserId != e.Id)
+        {
+            foreach (var old in await db.Users.Where(x => x.UserId == e.Id && x.Id != u.Id).ToListAsync()) old.UserId = null;
+            await db.SaveChangesAsync();
+            u.UserId = e.Id;
+        }
+        u.ActivationCodeHash = null;
+        u.ActivationExpires = null;
+        u.LockoutEnd = IsDisabled(u) ? u.LockoutEnd : null;
+        u.AccessFailedCount = 0;
+        await users.UpdateAsync(u);
+        await users.UpdateSecurityStampAsync(u);
+        await LogAsync(employeeId, before, "Admin đặt mật khẩu");
+        return null;
+    }
+
     /// <summary>Owner bootstrap: code for an owner email that has no password yet (logged by the host at startup).</summary>
     public async Task<string?> IssueOwnerCodeIfNeededAsync(string ownerEmail)
     {

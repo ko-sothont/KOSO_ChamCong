@@ -14,7 +14,7 @@ else if (!Access.IsAdmin())
 else
 {
     <PageHead Icon="key" Title="Tài khoản" />
-    <p class="sub">Tài khoản đăng nhập của từng nhân viên. Nhân viên mới hoặc vừa đặt lại mật khẩu cần <b>mã kích hoạt</b> (6 số, hiệu lực 7 ngày) để tự đặt mật khẩu ở trang <b>/kich-hoat</b>. Khoá tài khoản thì người đó bị đăng xuất ngay và không đăng nhập được cho đến khi mở khoá; dữ liệu chấm công vẫn giữ nguyên. Mọi thao tác được ghi vào lịch sử nhân viên.</p>
+    <p class="sub">Tài khoản đăng nhập của từng nhân viên (tên đăng nhập là email). Bấm <b>Đặt mật khẩu</b> để đặt mật khẩu cho nhân viên: đăng nhập được ngay, không cần mã kích hoạt. Nhân viên dùng Gmail / Google thì bấm <b>Đăng nhập bằng Google</b>; vẫn có thể <b>cấp mã kích hoạt</b> (6 số, hiệu lực 7 ngày) để nhân viên tự đặt mật khẩu ở trang <b>/kich-hoat</b>. Khoá tài khoản thì người đó bị đăng xuất ngay và không đăng nhập được cho đến khi mở khoá; dữ liệu chấm công vẫn giữ nguyên. Mọi thao tác được ghi vào lịch sử nhân viên.</p>
 
     <div class="acchips">
         @foreach (var (st, n) in Counts())
@@ -67,10 +67,11 @@ else
                                 <span class="sub" style="margin:0">Không đăng nhập được</span>
                                 break;
                             case AccountState.NoCode or AccountState.Pending or AccountState.Expired:
-                                <button type="button" @onclick="() => Issue(r)">@(r.State == AccountState.NoCode ? "Cấp mã kích hoạt" : "Cấp mã mới")</button>
+                                <button type="button" @onclick="() => AskPw(r)">Đặt mật khẩu</button>
+                                <button type="button" class="ghost" @onclick="() => Issue(r)">@(r.State == AccountState.NoCode ? "Cấp mã kích hoạt" : "Cấp mã mới")</button>
                                 break;
                             case AccountState.Active:
-                                <button type="button" class="ghost" @onclick="() => Ask(r, Act.Reset)">Đặt lại mật khẩu</button>
+                                <button type="button" class="ghost" @onclick="() => AskPw(r)">Đổi mật khẩu</button>
                                 @if (r.EmpId != Access.MeEmp()) { <button type="button" class="ghost danger" @onclick="() => Ask(r, Act.Lock)">Khoá</button> }
                                 break;
                             case AccountState.Disabled or AccountState.TempLocked:
@@ -101,6 +102,18 @@ else
     }
     @if (Error != null) { <div class="err">@Error</div> }
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("acdlg")'>Đóng</button><button class="@(_act == Act.Lock ? "danger" : "")">@(_act == Act.Lock ? "Khoá" : "Đặt lại")</button></div>
+</form></dialog>
+
+<dialog id="pwdlg"><form class="lf" @onsubmit="SavePw" @onsubmit:preventDefault>
+    @if (_target != null)
+    {
+        <h3>Đặt mật khẩu</h3>
+        <p><b>@_target.Name</b> đăng nhập bằng email <b>@_target.Email</b> và mật khẩu này, dùng được ngay. Mật khẩu cũ (nếu có) bị thay, người đó bị đăng xuất khỏi các máy đang dùng.</p>
+        <label>Mật khẩu mới (ít nhất 8 ký tự, có chữ số)<input type="password" autocomplete="new-password" required minlength="8" @bind="_pw" /></label>
+        <label>Nhập lại mật khẩu<input type="password" autocomplete="new-password" required minlength="8" @bind="_pw2" /></label>
+    }
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("pwdlg")'>Đóng</button><button>Lưu mật khẩu</button></div>
 </form></dialog>
 
 @code {
@@ -151,6 +164,29 @@ else
             _code = code;
             _codeFor = $"{r.Name} ({r.Email})";
         }
+    }
+
+    private string _pw = "", _pw2 = "";
+
+    private async Task AskPw(AccountRow r)
+    {
+        Error = null;
+        _target = r;
+        _pw = _pw2 = "";
+        await ShowDialog("pwdlg");
+    }
+
+    /// <summary>DECISIONS 54: Admin sets the password directly, no activation code.</summary>
+    private async Task SavePw()
+    {
+        var r = _target!;
+        string? err = null;
+        if (!await Run(async () => err = await Accounts.SetPasswordAsync(r.EmpId, _pw, _pw2))) return;
+        if (err != null) { Error = err; return; }
+        _pw = _pw2 = "";
+        _code = null;
+        Toaster?.Show("Đã đặt mật khẩu cho " + r.Name + ". Đăng nhập được ngay bằng " + r.Email + ".");
+        await CloseDialog("pwdlg");
     }
 
     private Task Unlock(AccountRow r) => Run(() => Accounts.UnlockAsync(r.EmpId), "Đã mở khoá tài khoản " + r.Name);
