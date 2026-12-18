@@ -2,6 +2,18 @@ using KDSO.ChamCong.Core.Rules;
 
 namespace KDSO.ChamCong.Tests.Rules;
 
+/// <summary>DECISIONS 61: Nhân viên list ordered by employee code, numbers compared as numbers.</summary>
+public class CodeOrderTests
+{
+    [Fact]
+    public void Codes_sort_by_prefix_then_number()
+    {
+        var codes = new[] { "NV010", "NV002", "NV1", "NV001", "AB5", "NV003" };
+        Assert.Equal(["AB5", "NV001", "NV1", "NV002", "NV003", "NV010"],
+            codes.OrderBy(c => c, KDSO.ChamCong.Data.Services.EmployeeService.CodeOrder).ToArray());
+    }
+}
+
 /// <summary>DECISIONS 60: birthdays (Admin monthly notice, greeting on the day).</summary>
 public class BirthdayTests
 {

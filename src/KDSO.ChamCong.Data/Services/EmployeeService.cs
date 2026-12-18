@@ -44,8 +44,23 @@ public sealed class EmployeeService(AppDbContext db, AccessService access, Chang
     {
         await access.LoadAsync(force: true);
         access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
-        return access.Employees.Values.OrderBy(e => e.Sort).ThenBy(e => e.Id).ToList();
+        return access.Employees.Values.OrderBy(e => e.Code, CodeOrder).ThenBy(e => e.Id).ToList();
     }
+
+    /// <summary>DECISIONS 61: employee codes in order: letters first, then the number as a number (NV2 before NV10).</summary>
+    public static readonly IComparer<string> CodeOrder = Comparer<string>.Create((a, b) =>
+    {
+        static (string P, long N, string Raw) Split(string s)
+        {
+            var i = s.Length;
+            while (i > 0 && char.IsDigit(s[i - 1])) i--;
+            return (s[..i], i < s.Length && long.TryParse(s[i..], out var n) ? n : -1, s);
+        }
+        var x = Split(a ?? ""); var y = Split(b ?? "");
+        var c = string.Compare(x.P, y.P, StringComparison.OrdinalIgnoreCase);
+        if (c == 0) c = x.N.CompareTo(y.N);
+        return c != 0 ? c : string.CompareOrdinal(x.Raw, y.Raw);
+    });
 
     public async Task<IReadOnlyList<EmployeeHistory>> HistoryAsync(int id)
     {
