@@ -144,6 +144,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options)
                 t.Property(x => x.LeftKind);
             e.Property(x => x.LeftKind).HasMaxLength(64);
                 t.Property(x => x.LeftReason);
+                t.Property(x => x.DeletedAt);
+                t.Property(x => x.DeletedBy);
             });
             e.HasIndex(x => x.Code).IsUnique();
             e.HasOne(x => x.Manager).WithMany().HasForeignKey(x => x.ManagerId).OnDelete(DeleteBehavior.NoAction);

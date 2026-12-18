@@ -74,10 +74,14 @@ public sealed class EmployeeService(AppDbContext db, AccessService access, Chang
         if (!f.IsNew && f.ManagerId == f.Id) throw new InvalidOperationException("Không thể tự làm quản lý của chính mình");
         if (!f.IsNew && f.ManagerId != null && access.ChainUp(f.ManagerId.Value).Contains(f.Id))
             throw new InvalidOperationException("Quản lý trực tiếp tạo thành vòng lặp trong sơ đồ");
-        if (f.Email != null && await db.Employees.AnyAsync(e => e.Email == f.Email && (f.IsNew || e.Id != f.Id)))
-            throw new InvalidOperationException("Email này đã dùng cho nhân viên khác");
-        if (await db.Employees.AnyAsync(e => e.Code == f.Code && (f.IsNew || e.Id != f.Id)))
-            throw new InvalidOperationException("Mã nhân viên đã tồn tại");
+        if (f.Email != null && await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Email == f.Email && (f.IsNew || e.Id != f.Id)) is { } sameMail)
+            throw new InvalidOperationException(sameMail.DeletedAt != null
+                ? $"Email này thuộc nhân viên đã xoá {sameMail.Code} · {sameMail.Name}. Khôi phục người đó ở mục Đã xoá, hoặc dùng email khác"
+                : "Email này đã dùng cho nhân viên khác");
+        if (await db.Employees.AsNoTracking().FirstOrDefaultAsync(e => e.Code == f.Code && (f.IsNew || e.Id != f.Id)) is { } sameCode)
+            throw new InvalidOperationException(sameCode.DeletedAt != null
+                ? $"Mã nhân viên {f.Code} thuộc nhân viên đã xoá {sameCode.Name}. Khôi phục người đó ở mục Đã xoá, hoặc dùng mã khác"
+                : "Mã nhân viên đã tồn tại");
 
         var e = f.IsNew ? null : await db.Employees.FindAsync(f.Id);
         var changes = new List<string[]>();
@@ -166,6 +170,59 @@ public sealed class EmployeeService(AppDbContext db, AccessService access, Chang
         await db.SaveChangesAsync();
         await access.LoadAsync(force: true);
         notifier.Publish(new ChangeEvent("employees", id, null));
+    }
+
+    /// <summary>
+    /// DECISIONS 57: Admin "deletes" an employee: nothing is removed from the database. The person is hidden from
+    /// every screen and cannot sign in; all their data stays and the Admin can restore them (<see cref="RestoreAsync"/>).
+    /// Returns the name.
+    /// </summary>
+    public async Task<string> DeleteAsync(int id)
+    {
+        await access.LoadAsync(force: true);
+        db.ChangeTracker.Clear();
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
+        if (access.MeEmp() == id) throw new InvalidOperationException("Không thể tự xoá chính mình");
+        var x = await db.Employees.FindAsync(id) ?? throw new InvalidOperationException("Không tìm thấy nhân viên");
+        if (x.DeletedAt != null) throw new InvalidOperationException("Nhân viên này đã bị xoá");
+        x.DeletedAt = DateTimeOffset.UtcNow; x.DeletedBy = access.MeEmp();
+        db.EmployeeHistory.Add(new EmployeeHistory
+        {
+            Id = Guid.NewGuid(), EmployeeId = id, At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(), Action = "delete",
+            Changes = JsonSerializer.Serialize(new[] { new[] { "Xoá", "", "Đã xoá (ẩn khỏi màn hình)" } }),
+        });
+        await db.SaveChangesAsync();
+        await access.LoadAsync(force: true);
+        notifier.Publish(new ChangeEvent("employees", id, null));
+        return x.Name;
+    }
+
+    /// <summary>DECISIONS 57: undo a delete; the employee and all their data show again.</summary>
+    public async Task<string> RestoreAsync(int id)
+    {
+        await access.LoadAsync(force: true);
+        db.ChangeTracker.Clear();
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
+        var x = await db.Employees.FindAsync(id) ?? throw new InvalidOperationException("Không tìm thấy nhân viên");
+        if (x.DeletedAt == null) return x.Name;
+        x.DeletedAt = null; x.DeletedBy = null;
+        db.EmployeeHistory.Add(new EmployeeHistory
+        {
+            Id = Guid.NewGuid(), EmployeeId = id, At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(), Action = "restore",
+            Changes = JsonSerializer.Serialize(new[] { new[] { "Xoá", "Đã xoá", "Khôi phục" } }),
+        });
+        await db.SaveChangesAsync();
+        await access.LoadAsync(force: true);
+        notifier.Publish(new ChangeEvent("employees", id, null));
+        return x.Name;
+    }
+
+    /// <summary>Deleted employees for the "Đã xoá" list (Admin), newest first.</summary>
+    public async Task<IReadOnlyList<Employee>> DeletedAsync()
+    {
+        await access.LoadAsync(force: true);
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
+        return access.DeletedEmployees;
     }
 
     public async Task CancelExitAsync(int id)

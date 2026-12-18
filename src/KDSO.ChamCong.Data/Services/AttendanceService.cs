@@ -400,7 +400,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
     {
         var today = ctx.Today;
         if (!AttendanceRules.IsWeekNegWarnDay(today, ctx)) return 0;
-        var emps = await db.Employees.AsNoTracking().Where(e => e.Status != UserStatus.Locked).ToListAsync();
+        var emps = await db.Employees.AsNoTracking().Where(e => e.Status != UserStatus.Locked && e.DeletedAt == null).ToListAsync();
         var ids = emps.Where(e => !e.IsLeftOn(today)).Select(e => e.Id).ToList();
         var owed = await WeekNegOfAsync(db, ctx, ids);
         var key = "weekneg:" + today.ToString("yyyy-MM-dd");

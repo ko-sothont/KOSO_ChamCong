@@ -194,6 +194,52 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
         finally { await adm.Emps.MoveAsync(I["NVC"], "NVB"); }
     }
 
+    // DECISIONS 57: "delete" only hides the employee; data stays and the Admin can restore.
+    [Fact]
+    public async Task Deleting_hides_the_employee_keeps_data_and_restore_brings_them_back()
+    {
+        var adm = As("NV001");
+        var id = I["NVC"];
+        try
+        {
+            Assert.Equal("Phạm Thị C", await adm.Emps.DeleteAsync(id));
+            await using (var db = fx.NewDb())
+            {
+                var row = await db.Employees.FindAsync(id);
+                Assert.NotNull(row!.DeletedAt);
+                Assert.Equal(I["NV001"], row.DeletedBy);
+                Assert.True(await db.Attendance.AnyAsync(a => a.EmployeeId == id)); // nothing removed
+            }
+            var after = As("NV001");
+            Assert.DoesNotContain(await after.Emps.ListAsync(), e => e.Id == id);
+            Assert.Null(after.Access.Emp(id));
+            Assert.Contains(await after.Emps.DeletedAsync(), e => e.Id == id);
+            var c = As("NVC"); await c.Access.LoadAsync();
+            Assert.Null(c.Access.MeEmp()); // signed-in session loses access
+            var f = EmployeeForm.From(new Employee { Code = "NVC", Name = "Người mới" }); f.IsNew = true;
+            var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV001").Emps.SaveAsync(f));
+            Assert.Contains("đã xoá", ex.Message);
+
+            Assert.Equal("Phạm Thị C", await As("NV001").Emps.RestoreAsync(id));
+            var back = As("NV001");
+            Assert.Contains(await back.Emps.ListAsync(), e => e.Id == id);
+            Assert.Empty(await back.Emps.DeletedAsync());
+            await using var db2 = fx.NewDb();
+            Assert.Equal(["delete", "restore"], await db2.EmployeeHistory.Where(h => h.EmployeeId == id && (h.Action == "delete" || h.Action == "restore"))
+                .OrderBy(h => h.At).Select(h => h.Action).ToListAsync());
+        }
+        finally { await As("NV001").Emps.RestoreAsync(id); }
+    }
+
+    [Fact]
+    public async Task Delete_needs_admin_and_cannot_delete_yourself()
+    {
+        await Assert.ThrowsAnyAsync<Exception>(() => As("VIET").Emps.DeleteAsync(I["NVA"]));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV001").Emps.DeleteAsync(I["NV001"]));
+        await using var db = fx.NewDb();
+        Assert.Null((await db.Employees.FindAsync(I["NVA"]))!.DeletedAt);
+    }
+
     // DECISIONS 56: Admin may change an employee code; codes stored in feeds and JSON follow.
     [Fact]
     public async Task Changing_the_code_updates_stored_references()

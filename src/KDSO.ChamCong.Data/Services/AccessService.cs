@@ -45,6 +45,7 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     private bool _owner;
     private string? _email;
     private Dictionary<int, Employee> _emps = new();
+    private List<Employee> _deleted = new();
 
     public VnClock Clock => clock;
 
@@ -62,7 +63,10 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
         var p = await user.GetUserAsync();
         _email = p.FindFirstValue(ClaimTypes.Email) ?? p.Identity?.Name;
         Guid? uid = Guid.TryParse(p.FindFirstValue(ClaimTypes.NameIdentifier), out var g) ? g : null;
-        _emps = await db.Employees.AsNoTracking().Include(e => e.Pauses).ToDictionaryAsync(e => e.Id);
+        var all = await db.Employees.AsNoTracking().Include(e => e.Pauses).ToListAsync();
+        // DECISIONS 57: deleted employees are hidden from every screen; only the "Đã xoá" list sees them.
+        _emps = all.Where(e => e.DeletedAt == null).ToDictionary(e => e.Id);
+        _deleted = all.Where(e => e.DeletedAt != null).OrderByDescending(e => e.DeletedAt).ToList();
         int? linked = uid == null ? null : await db.Users.AsNoTracking().Where(u => u.Id == uid).Select(u => u.UserId).FirstOrDefaultAsync();
         _owner = _email != null && await db.Owners.AnyAsync(o => o.Email == _email.ToLower());
         var today = clock.Today;
@@ -77,7 +81,9 @@ public sealed class AccessService(AppDbContext db, IUserContext user, VnClock cl
     private void Need() { if (!_loaded) throw new InvalidOperationException("Call LoadAsync first."); }
 
     public IReadOnlyDictionary<int, Employee> Employees { get { Need(); return _emps; } }
-    public Employee? Emp(int? id) => id != null && Employees.TryGetValue(id.Value, out var e) ? e : null;
+    /// <summary>Employees deleted by an Admin (DECISIONS 57), newest first.</summary>
+    public IReadOnlyList<Employee> DeletedEmployees { get { Need(); return _deleted; } }
+    public Employee? Emp(int? id) =>id != null && Employees.TryGetValue(id.Value, out var e) ? e : null;
 
     /// <summary>Display code (NV001) of an employee id; used in history text instead of numeric ids.</summary>
     public string CodeOf(int? id) => Emp(id)?.Code ?? "";

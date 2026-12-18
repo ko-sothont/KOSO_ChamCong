@@ -3,7 +3,6 @@
 @inherits PageBase
 @inject EmployeeService Emps
 @inject AccountService Accounts
-@inject ChangeNotifier Notifier
 
 <PageTitle>Nhân viên · Chấm công</PageTitle>
 
@@ -32,6 +31,24 @@ else
             }
         </tbody>
     </table></div>
+    @if (_deleted.Count > 0)
+    {
+        <details class="edel"><summary>Đã xoá (@_deleted.Count)</summary>
+            <p class="sub">Nhân viên đã xoá bị ẩn khỏi mọi màn hình và không đăng nhập được; dữ liệu vẫn giữ nguyên. Bấm <b>Khôi phục</b> để hiện lại như cũ.</p>
+            <div class="scroll etw"><table class="etbl">
+                <thead><tr><th>Mã</th><th>Họ tên</th><th>Email</th><th>Chức danh</th><th>Xoá lúc</th><th>Người xoá</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var e in _deleted)
+                    {
+                        <tr class="eleft"><td>@e.Code</td><td><b>@e.Name</b></td><td>@e.Email</td><td>@e.JobTitle</td>
+                            <td>@e.DeletedAt?.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</td>
+                            <td>@(Access.Emp(e.DeletedBy)?.Name ?? "Admin")</td>
+                            <td><button type="button" style="min-height:34px" @onclick="() => Restore(e)">Khôi phục</button></td></tr>
+                    }
+                </tbody>
+            </table></div>
+        </details>
+    }
 }
 </div></section>
 
@@ -58,7 +75,7 @@ else
                 <button type="button" class="ghost" @onclick="Reset">Đặt lại mật khẩu</button>
                 @if (Access.IsLeft(_f.Id)) { <button type="button" class="ghost" @onclick="Return">Đi làm lại</button> }
                 else { <button type="button" class="ghost" @onclick="() => _showExit = !_showExit">Nghỉ việc…</button> }
-                @if (_f.Id != Access.MeEmp()) { <button type="button" class="ghost delbtn" @onclick="AskDelete">Xoá vĩnh viễn…</button> }
+                @if (_f.Id != Access.MeEmp()) { <button type="button" class="ghost delbtn" @onclick="AskDelete">Xoá nhân viên…</button> }
             </div>
             @if (_code != null)
             {
@@ -87,19 +104,19 @@ else
 </form></dialog>
 
 <dialog id="deldlg" aria-labelledby="deldlg-h"><div class="lf">
-    <h3 id="deldlg-h">Xoá vĩnh viễn nhân viên?</h3>
+    <h3 id="deldlg-h">Xoá nhân viên?</h3>
     <p>Bạn có chắc muốn xoá <b>@_f.Name</b> (@_f.Code@(string.IsNullOrEmpty(_f.Email) ? "" : " · " + _f.Email))?</p>
-    <p>Tất cả thông tin liên quan đến nhân viên này sẽ bị xoá hết, <b>kể cả tài khoản đăng nhập</b>: chấm công, tăng ca, nghỉ phép, đi trễ, lịch sử sửa hồ sơ, thông báo, bảng công đã chốt, dự án và công việc được giao.</p>
-    <div class="err" style="margin:0">Thao tác này không hoàn tác được.</div>
-    <p class="sub">Nếu chỉ muốn ngừng cho đăng nhập mà vẫn giữ lịch sử, hãy dùng <b>Nghỉ việc…</b>.</p>
+    <p>Nhân viên này sẽ bị ẩn khỏi mọi màn hình (Bảng công, Tăng ca, Nghỉ phép, Tổ chức, Dự án…) và <b>không đăng nhập được nữa</b>.</p>
+    <p class="sub">Dữ liệu không bị xoá khỏi hệ thống. Nếu lỡ tay, vào mục <b>Đã xoá</b> cuối trang Nhân viên và bấm <b>Khôi phục</b> để hiện lại như cũ.</p>
     <label>Gõ <b>đồng ý</b> vào ô dưới đây để xác nhận
         <input @bind="_delText" @bind:event="oninput" autocomplete="off" placeholder="đồng ý" /></label>
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("deldlg")'>Huỷ</button>
-        <button type="button" class="delok" disabled="@(!DeleteAgreed)" @onclick="DeleteForever">Xác nhận xoá</button></div>
+        <button type="button" class="delok" disabled="@(!DeleteAgreed)" @onclick="DeleteEmp">Xác nhận xoá</button></div>
 </div></dialog>
 
 @code {
     private IReadOnlyList<Employee> _list = [];
+    private IReadOnlyList<Employee> _deleted = [];
     private IReadOnlyDictionary<int, string> _acc = new Dictionary<int, string>();
     private IReadOnlyList<EmployeeHistory> _hist = [];
     private List<string> _titles = [];
@@ -117,6 +134,7 @@ else
     {
         if (!Access.IsAdmin()) return;
         _list = await Emps.ListAsync();
+        _deleted = await Emps.DeletedAsync();
         _acc = await Accounts.AccountStatesAsync();
         _titles = Access.Employees.Values.Select(e => e.JobTitle).Where(t => !string.IsNullOrEmpty(t)).Select(t => t!)
             .Concat(KDSO.ChamCong.Data.Seed.DefaultSeed.DefaultJobTitles).Distinct().ToList();
@@ -186,17 +204,18 @@ else
         await ShowDialog("deldlg");
     }
 
-    private async Task DeleteForever()
+    private async Task DeleteEmp()
     {
         if (!DeleteAgreed) return;
         var id = _f.Id;
         string? name = null;
         await CloseDialog("deldlg");
-        if (await Run(async () => name = await Accounts.DeleteForeverAsync(id)))
+        if (await Run(async () => name = await Emps.DeleteAsync(id)))
         {
-            Toaster?.Show($"Đã xoá vĩnh viễn {name}");
-            Notifier.Publish(new ChangeEvent("employees", id, null));
+            Toaster?.Show($"Đã xoá {name}. Có thể khôi phục ở mục Đã xoá cuối trang");
             await CloseDialog("edlg");
         }
     }
+
+    private Task Restore(Employee e) => Run(async () => await Emps.RestoreAsync(e.Id), $"Đã khôi phục {e.Name}");
 }

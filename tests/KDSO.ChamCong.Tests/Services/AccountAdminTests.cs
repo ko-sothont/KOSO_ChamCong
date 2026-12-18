@@ -128,63 +128,17 @@ public sealed class AccountAdminTests : IAsyncLifetime
         Assert.True(await users.CheckPasswordAsync(u!, "moi123456"));
     }
 
-    // DECISIONS 55: Admin deletes an employee forever, with every row about them and their account.
+    // DECISIONS 57: a deleted (hidden) employee cannot sign in, password or Google.
     [Fact]
-    public async Task Delete_forever_removes_the_employee_their_data_and_account_but_keeps_others()
+    public async Task Deleted_employee_cannot_sign_in()
     {
-        int n3 = E("NV003"), n2 = E("NV002");
-        Assert.Null(await As("NV001").SetPasswordAsync(n3, "matkhau456", "matkhau456"));
         await using (var db = Db())
         {
-            var p = await db.Employees.FindAsync(n2);
-            p!.ManagerId = n3; // NV002 reports to NV003
-            var day = new DateTime(2026, 12, 10);
-            var leave = new LeaveRequest { Id = Guid.NewGuid(), EmployeeId = n3, TypeCode = "P", FromDate = day, ToDate = day, Days = 1, ApproverId = n2, CreatedAt = DateTimeOffset.UtcNow };
-            db.LeaveRequests.Add(leave);
-            db.Attendance.Add(new Attendance { EmployeeId = n3, WorkDate = day, Status = "P", LeaveId = leave.Id, LeavePart = "full" });
-            db.Attendance.Add(new Attendance { EmployeeId = n3, WorkDate = day.AddDays(-1), CheckIn = TimeSpan.FromHours(8),
-                Ot = new OtRequest { FromTime = TimeSpan.FromHours(18), ToTime = TimeSpan.FromHours(20), ApproverId = n2 } });
-            db.LeaveRequests.Add(new LeaveRequest { Id = Guid.NewGuid(), EmployeeId = n2, TypeCode = "P", FromDate = day, ToDate = day, Days = 1, ApproverId = n3, DecidedBy = n3, CreatedAt = DateTimeOffset.UtcNow });
-            db.Attendance.Add(new Attendance { EmployeeId = n2, WorkDate = day, CheckIn = TimeSpan.FromHours(9), LateStatus = "ok", LateApproverId = n3, LateDecidedBy = n3, UpdatedBy = n3 });
-            db.Notifications.Add(new Notification { Id = Guid.NewGuid(), ToEmp = n3, At = DateTimeOffset.UtcNow, Kind = "x", Text = "cho NV003" });
-            db.Notifications.Add(new Notification { Id = Guid.NewGuid(), ToEmp = n2, ByEmp = n3, At = DateTimeOffset.UtcNow, Kind = "x", Text = "NV003 gửi" });
-            db.GroupFeed.Add(new GroupFeed { Id = Guid.NewGuid(), ByEmp = n3, At = DateTimeOffset.UtcNow, Kind = "in", Text = "NV003 vào ca" });
-            db.EmployeeHistory.Add(new EmployeeHistory { Id = Guid.NewGuid(), EmployeeId = n2, ByEmp = n3, At = DateTimeOffset.UtcNow, Action = "edit", Changes = "[]" });
+            (await db.Employees.FindAsync(E("NV002")))!.DeletedAt = DateTimeOffset.UtcNow;
             await db.SaveChangesAsync();
         }
-
-        Assert.Equal("Người NV003", await As("NV001").DeleteForeverAsync(n3));
-
-        await using (var db = Db())
-        {
-            Assert.False(await db.Employees.AnyAsync(e => e.Id == n3));
-            Assert.False(await db.Users.AnyAsync(u => u.NormalizedEmail == "NV003@DEMO.LOCAL" || u.UserId == n3));
-            Assert.False(await db.Attendance.AnyAsync(a => a.EmployeeId == n3));
-            Assert.False(await db.OtRequests.AnyAsync(a => a.EmployeeId == n3));
-            Assert.False(await db.LeaveRequests.AnyAsync(a => a.EmployeeId == n3));
-            Assert.False(await db.EmployeeHistory.AnyAsync(h => h.EmployeeId == n3 || h.ByEmp == n3));
-            Assert.False(await db.Notifications.AnyAsync(x => x.ToEmp == n3 || x.ByEmp == n3));
-            Assert.False(await db.GroupFeed.AnyAsync(x => x.ByEmp == n3));
-            // Other people's records stay; links to the deleted person are cleared.
-            Assert.Null((await db.Employees.FindAsync(n2))!.ManagerId);
-            var l2 = await db.LeaveRequests.SingleAsync(x => x.EmployeeId == n2);
-            Assert.Null(l2.ApproverId); Assert.Null(l2.DecidedBy);
-            var a2 = await db.Attendance.SingleAsync(x => x.EmployeeId == n2);
-            Assert.Null(a2.LateApproverId); Assert.Null(a2.LateDecidedBy); Assert.Null(a2.UpdatedBy);
-            Assert.True(await db.EmployeeHistory.AnyAsync(h => h.EmployeeId == n2));
-            Assert.True(await db.DataEdits.AnyAsync(d => d.TableName == "users" && d.Action == "delete"));
-        }
-        Assert.Equal(LoginCheck.Unknown, await As("NV001").CheckAsync("nv003@demo.local"));
-    }
-
-    [Fact]
-    public async Task Delete_forever_needs_admin_and_cannot_delete_yourself()
-    {
-        await Assert.ThrowsAnyAsync<Exception>(() => As("NV002").DeleteForeverAsync(E("NV003")));
-        await Assert.ThrowsAnyAsync<Exception>(() => As("NV001").DeleteForeverAsync(E("NV001")));
-        await using var db = Db();
-        Assert.True(await db.Employees.AnyAsync(e => e.Id == E("NV003")));
-        Assert.True(await db.Employees.AnyAsync(e => e.Id == E("NV001")));
+        Assert.Equal(LoginCheck.Unknown, await As("NV001").CheckAsync("nv002@demo.local"));
+        Assert.Equal(LoginCheck.Unknown, (await As("NV001").ExternalSignInAsync("nv002@demo.local", "Google", "g-2")).Check);
     }
 
     [Fact]

@@ -402,6 +402,14 @@ namespace KDSO.ChamCong.Data.Migrations
                         .HasColumnType("nvarchar(64)")
                         .HasColumnName("default_work");
 
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("datetimeoffset")
+                        .HasColumnName("deleted_at");
+
+                    b.Property<int?>("DeletedBy")
+                        .HasColumnType("int")
+                        .HasColumnName("deleted_by");
+
                     b.Property<string>("Dept")
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)")
@@ -571,6 +579,10 @@ namespace KDSO.ChamCong.Data.Migrations
                             t.Property("CreatedAt");
 
                             t.Property("DefaultWork");
+
+                            t.Property("DeletedAt");
+
+                            t.Property("DeletedBy");
 
                             t.Property("Dept");
 

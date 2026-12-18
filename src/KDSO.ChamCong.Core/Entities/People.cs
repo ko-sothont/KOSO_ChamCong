@@ -55,6 +55,9 @@ public class Employee
     public DateTime? LeftOn { get; set; }
     public string? LeftKind { get; set; }
     public string? LeftReason { get; set; }
+    /// <summary>DECISIONS 57: deleted by an Admin (hidden everywhere, cannot sign in); data kept, can be restored.</summary>
+    public DateTimeOffset? DeletedAt { get; set; }
+    public int? DeletedBy { get; set; }
 
     /// <summary>Full name: lastname (family + middle) + firstname (last word). Not mapped.</summary>
     public string Name
