@@ -104,6 +104,34 @@ public sealed class OtSubmitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Creator_withdraws_a_waiting_request_only()
+    {
+        LeaveService Svc(string emp)
+        {
+            var access = new AccessService(Db(), new User(emp.ToLowerInvariant() + "@t.local"), new VnClock(_time));
+            var notifier = new ChangeNotifier();
+            return new LeaveService(Db(), access, new AttendanceService(Db(), access, notifier), notifier);
+        }
+        var id = await Svc("NV003").SubmitAsync(new LeaveForm { TypeCode = "P", From = new(2026, 12, 22), To = new(2026, 12, 23), Reason = "về quê" });
+        async Task<bool> Can(string emp) { var s = Svc(emp); await s.ListAsync(); return s.CanWithdraw(Db().LeaveRequests.Single(x => x.Id == id)); }
+        Assert.True(await Can("NV003"));
+        Assert.False(await Can("NV002"));
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(() => Svc("NV002").WithdrawAsync(id));
+
+        await Svc("NV003").WithdrawAsync(id);
+        var l = Db().LeaveRequests.Single(x => x.Id == id);
+        Assert.Equal("revoked", l.Status);
+        Assert.Equal(E("NV003"), l.DecidedBy);
+        Assert.Equal(0m, (await Svc("NV003").AnnualBalanceAsync(E("NV003"), 2026)).Pending);
+        Assert.Contains(Db().Notifications.ToList(), n => n.ToEmp == E("NV002") && n.Kind == "leave_wd");
+        // Already handled: cannot withdraw again; an approved request is only revoked by Admin.
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Svc("NV003").WithdrawAsync(id));
+        var ok = await Svc("NV003").SubmitAsync(new LeaveForm { TypeCode = "P", From = new(2026, 12, 28), To = new(2026, 12, 28), Reason = "x" });
+        await Svc("NV002").ApproveAsync(ok);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Svc("NV003").WithdrawAsync(ok));
+    }
+
+    [Fact]
     public void Late_notice_needs_two_working_days_ahead()
     {
         // Wednesday 16/12/2026: Thu 17 and Fri 18 are the two working days, so Fri is on time, Thu is late.

@@ -267,6 +267,33 @@ public sealed class LeaveService(AppDbContext db, AccessService access, Attendan
         Publish(l);
     }
 
+    /// <summary>DECISIONS 62: whoever created the request (or the person on leave) may withdraw it while it still waits.</summary>
+    public bool CanWithdraw(LeaveRequest l) =>
+        l.Status == "wait" && access.MeEmp() is { } me && ((l.CreatedBy ?? l.EmployeeId) == me || l.EmployeeId == me);
+
+    /// <summary>DECISIONS 62: withdraw a waiting request. No attendance rows exist yet; the approver is told.</summary>
+    public async Task WithdrawAsync(Guid id)
+    {
+        await access.LoadAsync();
+        db.ChangeTracker.Clear();
+        var l = await db.LeaveRequests.FirstAsync(x => x.Id == id);
+        if (l.Status != "wait") throw new InvalidOperationException("Đơn đã được xử lý, không thu hồi được nữa");
+        access.Demand(CanWithdraw(l), "Chỉ người tạo đơn mới thu hồi được");
+        var me = access.MeEmp();
+        l.Status = "revoked";
+        l.DecidedBy = me;
+        l.DecidedAs = "Người tạo đơn";
+        l.DecidedAt = DateTimeOffset.UtcNow;
+        l.DecidedReason = "Người tạo đơn tự thu hồi";
+        var type = await db.LeaveTypes.AsNoTracking().FirstAsync(t => t.Code == l.TypeCode);
+        if (l.ApproverId != me)
+            FeedService.Notify(db, l.ApproverId, me, "leave_wd",
+                $"{access.Emp(l.EmployeeId)?.Name ?? ""} đã thu hồi đơn nghỉ {type.Name} {Range(l)}, không cần duyệt nữa", l.Id.ToString());
+        await db.SaveChangesAsync();
+        Publish(l);
+        notifier.Publish(new ChangeEvent("notifications", l.ApproverId, null));
+    }
+
     /// <summary>Admin revokes an approved request; the attendance days are cleared.</summary>
     public async Task RevokeAsync(Guid id, string reason)
     {

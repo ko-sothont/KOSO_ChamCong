@@ -87,6 +87,10 @@
                         {
                             <div class="btns"><button type="button" class="ghost" @onclick="() => AskReason(l, false)">Từ chối</button><button type="button" @onclick="() => Approve(l)">Duyệt</button></div>
                         }
+                        @if (Leave.CanWithdraw(l))
+                        {
+                            <div class="btns"><button type="button" class="ghost" @onclick="() => AskWithdraw(l)">Thu hồi đơn</button></div>
+                        }
                         @if (l.Status == "ok" && Access.IsAdmin())
                         {
                             <div class="btns"><button type="button" class="ghost" @onclick="() => AskReason(l, true)">Thu hồi</button></div>
@@ -136,6 +140,16 @@
     <label>Lý do<textarea @bind="_why" rows="3" maxlength="300" required></textarea></label>
     @if (Error != null) { <div class="err">@Error</div> }
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("lrdlg")'>Đóng</button><button>@(_revoke ? "Thu hồi" : "Từ chối")</button></div>
+</form></dialog>
+
+<dialog id="wddlg"><form class="lf" @onsubmit="Withdraw" @onsubmit:preventDefault>
+    <h3>Thu hồi đơn nghỉ</h3>
+    @if (_target != null)
+    {
+        <p>Thu hồi đơn nghỉ @LeaveService.Range(_target) (@LeaveService.Amount(_target))? Đơn sẽ không còn chờ duyệt và người duyệt được báo là không cần duyệt nữa.</p>
+    }
+    @if (Error != null) { <div class="err">@Error</div> }
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("wddlg")'>Đóng</button><button>Thu hồi đơn</button></div>
 </form></dialog>
 
 @code {
@@ -252,6 +266,18 @@
     {
         Error = null; _target = l; _revoke = revoke; _why = "";
         await ShowDialog("lrdlg");
+    }
+
+    private async Task AskWithdraw(LeaveRequest l)
+    {
+        Error = null; _target = l;
+        await ShowDialog("wddlg");
+    }
+
+    private async Task Withdraw()
+    {
+        if (_target == null) return;
+        if (await Run(() => Leave.WithdrawAsync(_target.Id), "Đã thu hồi đơn nghỉ")) await CloseDialog("wddlg");
     }
 
     private async Task Decide()
