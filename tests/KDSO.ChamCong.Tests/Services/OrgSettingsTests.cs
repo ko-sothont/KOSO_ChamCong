@@ -194,6 +194,40 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
         finally { await adm.Emps.MoveAsync(I["NVC"], "NVB"); }
     }
 
+    // DECISIONS 56: Admin may change an employee code; codes stored in feeds and JSON follow.
+    [Fact]
+    public async Task Changing_the_code_updates_stored_references()
+    {
+        var day = new DateTime(2026, 12, 1);
+        await using (var db = fx.NewDb())
+        {
+            db.OtFeed.Add(new OtFeed { Id = Guid.NewGuid(), Ym = "2026-12", At = DateTimeOffset.UtcNow, Kind = "req", Ref = "NVA|2026-12-01", Text = "x" });
+            db.Notifications.Add(new Notification { Id = Guid.NewGuid(), ToEmp = I["NVB"], At = DateTimeOffset.UtcNow, Kind = "ot", Ref = "NVA|2026-12-01", Text = "x" });
+            db.Notifications.Add(new Notification { Id = Guid.NewGuid(), ToEmp = I["NVB"], At = DateTimeOffset.UtcNow, Kind = "ot", Ref = "NVAX|2026-12-01", Text = "x" });
+            (await db.Attendance.FindAsync(I["NVC"], day))!.StaffEdit = "{\"at\":\"2026-12-02\",\"by\":\"NVA\",\"from\":\"\"}";
+            await db.SaveChangesAsync();
+        }
+        var adm = As("NV001");
+        await using var db2 = fx.NewDb();
+        var f = EmployeeForm.From(await db2.Employees.AsNoTracking().SingleAsync(e => e.Code == "NVA"));
+        try
+        {
+            f.Code = "nv099";
+            await adm.Emps.SaveAsync(f);
+            await using var db = fx.NewDb();
+            Assert.Equal("NV099", (await db.Employees.FindAsync(I["NVA"]))!.Code);
+            Assert.True(await db.OtFeed.AnyAsync(x => x.Ref == "NV099|2026-12-01"));
+            Assert.True(await db.Notifications.AnyAsync(x => x.Ref == "NV099|2026-12-01"));
+            Assert.True(await db.Notifications.AnyAsync(x => x.Ref == "NVAX|2026-12-01")); // other codes untouched
+            Assert.Contains("\"by\":\"NV099\"", (await db.Attendance.FindAsync(I["NVC"], day))!.StaffEdit);
+            var h = await db.EmployeeHistory.Where(x => x.EmployeeId == I["NVA"]).OrderByDescending(x => x.At).FirstAsync();
+            Assert.Contains(JsonSerializer.Deserialize<string[][]>(h.Changes)!, c => c[0] == "Mã nhân viên" && c[1] == "NVA" && c[2] == "NV099");
+            f.Code = "NVB";
+            await Assert.ThrowsAsync<InvalidOperationException>(() => adm.Emps.SaveAsync(f)); // duplicate
+        }
+        finally { f.Code = "NVA"; await As("NV001").Emps.SaveAsync(f); }
+    }
+
     [Fact]
     public async Task Manager_change_history_stores_codes()
     {

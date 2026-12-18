@@ -37,7 +37,7 @@ else
 
 <dialog id="edlg" class="wide"><form class="lf ef" @onsubmit="Save" @onsubmit:preventDefault novalidate>
     <h3>@(_f.IsNew ? "Thêm nhân viên mới" : "Sửa nhân viên " + _f.Code)</h3>
-    <div class="row"><label>Mã nhân viên<input @bind="_f.Code" disabled="@(!_f.IsNew)" required /></label><label>Họ tên<input @bind="_f.Name" required /></label></div>
+    <div class="row"><label>Mã nhân viên<input @bind="_f.Code" required /></label><label>Họ tên<input @bind="_f.Name" required /></label></div>
     <div class="row"><label>Email<input type="email" @bind="_f.Email" /></label><label>Điện thoại<input @bind="_f.Phone" /></label></div>
     <div class="row"><label>Ngày sinh<input type="date" @bind="_f.Dob" /></label><label>Phòng ban<input @bind="_f.Dept" /></label></div>
     <div class="row"><label>Chức danh<select @bind="_f.JobTitle"><option value="">—</option>@foreach (var t in _titles) {<option value="@t">@t</option>}</select></label>
@@ -58,7 +58,7 @@ else
                 <button type="button" class="ghost" @onclick="Reset">Đặt lại mật khẩu</button>
                 @if (Access.IsLeft(_f.Id)) { <button type="button" class="ghost" @onclick="Return">Đi làm lại</button> }
                 else { <button type="button" class="ghost" @onclick="() => _showExit = !_showExit">Nghỉ việc…</button> }
-                @if (_f.Id != Access.MeEmp()) { <button type="button" class="ghost delbtn" @onclick='() => ShowDialog("deldlg")'>Xoá vĩnh viễn…</button> }
+                @if (_f.Id != Access.MeEmp()) { <button type="button" class="ghost delbtn" @onclick="AskDelete">Xoá vĩnh viễn…</button> }
             </div>
             @if (_code != null)
             {
@@ -92,8 +92,10 @@ else
     <p>Tất cả thông tin liên quan đến nhân viên này sẽ bị xoá hết, <b>kể cả tài khoản đăng nhập</b>: chấm công, tăng ca, nghỉ phép, đi trễ, lịch sử sửa hồ sơ, thông báo, bảng công đã chốt, dự án và công việc được giao.</p>
     <div class="err" style="margin:0">Thao tác này không hoàn tác được.</div>
     <p class="sub">Nếu chỉ muốn ngừng cho đăng nhập mà vẫn giữ lịch sử, hãy dùng <b>Nghỉ việc…</b>.</p>
+    <label>Gõ <b>đồng ý</b> vào ô dưới đây để xác nhận
+        <input @bind="_delText" @bind:event="oninput" autocomplete="off" placeholder="đồng ý" /></label>
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("deldlg")'>Huỷ</button>
-        <button type="button" class="delok" @onclick="DeleteForever">Xoá vĩnh viễn</button></div>
+        <button type="button" class="delok" disabled="@(!DeleteAgreed)" @onclick="DeleteForever">Xác nhận xoá</button></div>
 </div></dialog>
 
 @code {
@@ -166,8 +168,27 @@ else
     private Task Exit() => Run(async () => { await Emps.ExitAsync(_f.Id, _exitDay, _exitKind, _exitWhy); _showExit = false; }, "Đã ghi nghỉ việc");
     private Task Return() => Run(() => Emps.CancelExitAsync(_f.Id), "Đã chuyển về Đang làm");
 
+    private string _delText = "";
+
+    /// <summary>"đồng ý", any case, with or without accents (keyboards differ).</summary>
+    private bool DeleteAgreed => Plain(_delText) == "dong y";
+
+    private static string Plain(string s)
+    {
+        var d = s.Trim().ToLowerInvariant().Replace('đ', 'd').Normalize(System.Text.NormalizationForm.FormD);
+        var t = new string(d.Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark).ToArray());
+        return string.Join(' ', t.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private async Task AskDelete()
+    {
+        _delText = "";
+        await ShowDialog("deldlg");
+    }
+
     private async Task DeleteForever()
     {
+        if (!DeleteAgreed) return;
         var id = _f.Id;
         string? name = null;
         await CloseDialog("deldlg");

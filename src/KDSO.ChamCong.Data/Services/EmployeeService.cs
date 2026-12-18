@@ -87,6 +87,7 @@ public sealed class EmployeeService(AppDbContext db, AccessService access, Chang
             db.Employees.Add(e);
         }
         else if (e == null) throw new InvalidOperationException("Không tìm thấy nhân viên");
+        var oldCode = e.Code;
 
         void Set<T>(string label, T old, T now, Action<T> apply)
         {
@@ -116,9 +117,29 @@ public sealed class EmployeeService(AppDbContext db, AccessService access, Chang
                 Id = Guid.NewGuid(), EmployeeId = e.Id, At = DateTimeOffset.UtcNow, ByEmp = access.MeEmp(),
                 Action = f.IsNew ? "create" : "edit", Changes = JsonSerializer.Serialize(changes),
             });
+        await using var tx = await db.Database.BeginTransactionAsync();
         await db.SaveChangesAsync();
+        if (!f.IsNew && oldCode != e.Code) await RenameCodeAsync(oldCode, e.Code);
+        await tx.CommitAsync();
         await access.LoadAsync(force: true);
         notifier.Publish(new ChangeEvent("employees", e.Id, null));
+    }
+
+    /// <summary>
+    /// DECISIONS 56: a few places store the employee code instead of users.id: feed / notification refs
+    /// ("NV001|2026-12-01") and the "by" of close edits and staff edits (JSON). Point them at the new code.
+    /// </summary>
+    private async Task RenameCodeAsync(string from, string to)
+    {
+        var p = from + "|";
+        int n = p.Length;
+        await db.OtFeed.Where(x => x.Ref!.StartsWith(p)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Ref, x => to + "|" + x.Ref!.Substring(n)));
+        await db.GroupFeed.Where(x => x.Ref!.StartsWith(p)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Ref, x => to + "|" + x.Ref!.Substring(n)));
+        await db.Notifications.Where(x => x.Ref!.StartsWith(p)).ExecuteUpdateAsync(s => s.SetProperty(x => x.Ref, x => to + "|" + x.Ref!.Substring(n)));
+        string a = $"\"by\":\"{from}\"", b = $"\"by\":\"{to}\"";
+        await db.Attendance.Where(x => x.StaffEdit!.Contains(a)).ExecuteUpdateAsync(s => s.SetProperty(x => x.StaffEdit, x => x.StaffEdit!.Replace(a, b)));
+        await db.MonthCloseRows.Where(x => x.Snapshot.Contains(a) || x.StaffEdits.Contains(a)).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.Snapshot, x => x.Snapshot.Replace(a, b)).SetProperty(x => x.StaffEdits, x => x.StaffEdits.Replace(a, b)));
     }
 
     private static string Show<T>(T v) => v switch
