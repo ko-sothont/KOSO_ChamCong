@@ -164,6 +164,9 @@ public static class Fmt
     /// <summary>Hours with up to 2 decimals (15′ = 0,25).</summary>
     public static string Num2(decimal x) => Math.Round(x, 2, MidpointRounding.AwayFromZero).ToString("#,0.##", Vi);
     public static string Hm(int minutes) => $"{minutes / 60:00}:{minutes % 60:00}";
+    /// <summary>DECISIONS 63: "45 phút", "1 giờ", "5 giờ 37 phút".</summary>
+    public static string Dur(int minutes) => minutes < 60 ? $"{minutes} phút"
+        : minutes % 60 == 0 ? $"{minutes / 60} giờ" : $"{minutes / 60} giờ {minutes % 60} phút";
     public static string Hm(TimeSpan? t) => t is { } v ? $"{(int)v.TotalHours:00}:{v.Minutes:00}" : "";
     public static string Ym(DateTime d) => d.ToString("yyyy-MM", CultureInfo.InvariantCulture);
     public static string Dmy(DateTime d) => d.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture);

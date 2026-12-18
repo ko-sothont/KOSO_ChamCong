@@ -2,6 +2,21 @@ using KDSO.ChamCong.Core.Rules;
 
 namespace KDSO.ChamCong.Tests.Rules;
 
+/// <summary>DECISIONS 63: late minutes of an hour or more read as hours and minutes.</summary>
+public class DurationTextTests
+{
+    [Theory]
+    [InlineData(0, "0 phút")]
+    [InlineData(45, "45 phút")]
+    [InlineData(59, "59 phút")]
+    [InlineData(60, "1 giờ")]
+    [InlineData(75, "1 giờ 15 phút")]
+    [InlineData(337, "5 giờ 37 phút")]
+    [InlineData(120, "2 giờ")]
+    public void Minutes_read_as_hours_when_long(int m, string text) =>
+        Assert.Equal(text, KDSO.ChamCong.Core.Rules.Fmt.Dur(m));
+}
+
 /// <summary>DECISIONS 61: Nhân viên list ordered by employee code, numbers compared as numbers.</summary>
 public class CodeOrderTests
 {

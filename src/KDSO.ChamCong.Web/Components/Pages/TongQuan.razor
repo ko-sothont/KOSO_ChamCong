@@ -169,7 +169,7 @@ else
         if (!string.IsNullOrEmpty(r?.Status) && r.CheckIn == null)
             return (o.Ctx.LeaveTypeOf(r.Status)?.Name ?? (r.Status == "L" ? "Nghỉ lễ" : r.Status == "V" ? "Vắng không phép" : r.Status))
                    + (r.LeavePart is "am" or "pm" or "half" ? " ½ ngày" : "");
-        if (r?.CheckIn != null && r.CheckOut == null) return c?.Late > 0 ? $"Đang làm · vào muộn {c.Late} phút" : "Đang làm";
+        if (r?.CheckIn != null && r.CheckOut == null) return c?.Late > 0 ? $"Đang làm · vào muộn {Fmt.Dur(c.Late)}" : "Đang làm";
         if (r?.OtIn != null && r.OtOut == null) return "Đang tăng ca";
         if (r?.OtOut != null) return "Đã ra ca tăng ca";
         if (r?.CheckOut != null) return "Đã ra ca";
@@ -203,7 +203,7 @@ else
         // DECISIONS 37: the đơn đi trễ dialog lives on Chấm công.
         if (msg != null && msg.StartsWith("Vào ca lúc") && await Att.TodayLateAsync() is var late
             && late > (await Att.RuleContextAsync()).Settings.LateMakeupMax)
-            Toaster?.Show($"{msg} · muộn {late} phút. Bạn có thể gửi đơn đi trễ ở tab Chấm công");
+            Toaster?.Show($"{msg} · muộn {Fmt.Dur(late)}. Bạn có thể gửi đơn đi trễ ở tab Chấm công");
         if (msg != null && msg.StartsWith("Ra ca tăng ca") && Access.MeEmp() is { } me
             && await Att.GetDayAsync(me, Access.Clock.Today) is { OtIn: { } a, OtOut: { } b } rec && !(rec.Ot is { } ot && ot.ToTime >= b))
         {

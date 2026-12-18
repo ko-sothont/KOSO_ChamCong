@@ -40,7 +40,7 @@
             <tbody>
                 @foreach (var x in _lateWait)
                 {
-                    <tr><td>@x.Name</td><td class="t">@Fmt.Dm(x.Day)</td><td class="t">@Fmt.Hm(x.In) <small style="color:var(--red)">muộn @x.LateMin phút</small></td>
+                    <tr><td>@x.Name</td><td class="t">@Fmt.Dm(x.Day)</td><td class="t">@Fmt.Hm(x.In) <small style="color:var(--red)">muộn @Fmt.Dur(x.LateMin)</small></td>
                         <td>@x.Reason</td>
                         <td>@(Access.Emp(x.ApproverId) is { } xa ? xa.Name + " hoặc Admin" : "Admin")</td>
                         <td style="white-space:nowrap"><button type="button" style="min-height:32px;padding:0 12px" @onclick="() => DecideLate(x, true)">Duyệt</button> <button type="button" class="ghost" style="min-height:32px;padding:0 12px" @onclick="() => DecideLate(x, false)">Từ chối</button></td></tr>
@@ -73,11 +73,11 @@
                 }
                 else if (r?.CheckIn != null && LateOf(c) > _lateLim && string.IsNullOrEmpty(r.Status))
                 {
-                    <div class="al">Vào muộn @LateOf(c) phút · <a href="" @onclick="OpenLate" @onclick:preventDefault>Gửi đơn đi trễ</a></div>
+                    <div class="al">Vào muộn @Fmt.Dur(LateOf(c)) · <a href="" @onclick="OpenLate" @onclick:preventDefault>Gửi đơn đi trễ</a></div>
                 }
                 @if (c?.Mk > 0)
                 {
-                    <div class="al">Vào muộn @c.LateRaw phút, @(c.Late > 0 ? $"đã làm bù {c.Mk} phút, còn thiếu {c.Late} phút" : "đã làm bù đủ sau giờ ra ca")</div>
+                    <div class="al">Vào muộn @Fmt.Dur(c.LateRaw), @(c.Late > 0 ? $"đã làm bù {Fmt.Dur(c.Mk)}, còn thiếu {Fmt.Dur(c.Late)}" : "đã làm bù đủ sau giờ ra ca")</div>
                 }
                 @if (r?.Ot != null)
                 {
@@ -210,8 +210,8 @@
         if (r == null) return hasShift ? "Chưa vào" : "Ngày nghỉ";
         if (!string.IsNullOrEmpty(r.Status) && r.CheckIn == null)
             return (_ctx?.LeaveTypeOf(r.Status)?.Name ?? (r.Status == "V" ? "Vắng" : r.Status)) + (r.LeavePart is "am" or "pm" or "half" ? " ½ ngày" : "");
-        if (r.CheckIn != null && r.CheckOut == null) return c?.Late > 0 ? $"Muộn {c.Late} phút" : "Đang làm";
-        if (r.CheckOut != null) return c?.Late > 0 ? $"Muộn {c.Late} phút" : c?.Mk > 0 ? "Đã bù giờ muộn" : "Đã ra ca";
+        if (r.CheckIn != null && r.CheckOut == null) return c?.Late > 0 ? $"Muộn {Fmt.Dur(c.Late)}" : "Đang làm";
+        if (r.CheckOut != null) return c?.Late > 0 ? $"Muộn {Fmt.Dur(c.Late)}" : c?.Mk > 0 ? "Đã bù giờ muộn" : "Đã ra ca";
         return hasShift ? "Chưa vào" : "Ngày nghỉ";
     }
 
@@ -270,7 +270,7 @@
         _lateWhy = "";
         _lateAps = await Att.LateApproverChoicesAsync();
         _lateAp = _lateAps.FirstOrDefault()?.EmpId;
-        _lateAsk = $"Bạn vào ca lúc {Fmt.Hm(_mine.Rec?.CheckIn ?? Access.Clock.TimeOfDay)}, muộn {late / 60}h{late % 60:00} so với giờ vào ca {Fmt.Hm(_ctx?.Settings.WorkStart)}. Bạn có muốn gửi đơn đi trễ không? Nếu được duyệt, hôm nay được tính như đến đúng giờ.";
+        _lateAsk = $"Bạn vào ca lúc {Fmt.Hm(_mine.Rec?.CheckIn ?? Access.Clock.TimeOfDay)}, muộn {Fmt.Dur(late)} so với giờ vào ca {Fmt.Hm(_ctx?.Settings.WorkStart)}. Bạn có muốn gửi đơn đi trễ không? Nếu được duyệt, hôm nay được tính như đến đúng giờ.";
         StateHasChanged();
         await ShowDialog("lateask");
     }

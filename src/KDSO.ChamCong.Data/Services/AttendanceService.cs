@@ -174,7 +174,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         r.LateStatus = "wait"; r.LateReason = reason.Trim(); r.LateRequestedAt = DateTimeOffset.UtcNow;
         r.LateApproverId = approverId;
         r.LateDecidedBy = null; r.LateDecidedAt = null;
-        var text = $"{access.Emp(me)!.Name} gửi đơn đi trễ {Fmt.Dmy(today)}: vào ca {Fmt.Hm(r.CheckIn)}, muộn {late} phút · {reason.Trim()}";
+        var text = $"{access.Emp(me)!.Name} gửi đơn đi trễ {Fmt.Dmy(today)}: vào ca {Fmt.Hm(r.CheckIn)}, muộn {Fmt.Dur(late)} · {reason.Trim()}";
         var refKey = access.CodeOf(me) + "|" + today.ToString("yyyy-MM-dd");
         var to = access.Employees.Values.Where(e => e.IsAdmin && e.Id != me && !access.IsLeft(e.Id)).Select(e => e.Id).ToList();
         if (approverId is { } ap && !to.Contains(ap)) to.Add(ap);
@@ -469,7 +469,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
                     if (MonthCloseService.ParseStaffEdit(rec.StaffEdit) is { } se)
                         tip.Add($"Nhân viên sửa khi được mở lại ({se.Ft}), trước đó: {se.From} — chờ Admin kiểm tra");
                     if (c?.Neg > 0) tip.Add($"Giờ âm ĐC −{Fmt.Num(c.Neg)} giờ ({ctx.LeaveTypeOf(rec.Status)?.Name}{(rec.LeavePart == "am" ? ", buổi sáng" : rec.LeavePart == "pm" ? ", buổi chiều" : rec.LeavePart == "hours" ? $", {Fmt.Hm(rec.LeaveFrom)}–{Fmt.Hm(rec.LeaveTo)}" : "")})");
-                    if (c?.Mk > 0) tip.Add($"Vào muộn {c.LateRaw} phút, đã làm bù {c.Mk} phút sau giờ ra");
+                    if (c?.Mk > 0) tip.Add($"Vào muộn {Fmt.Dur(c.LateRaw)}, đã làm bù {Fmt.Dur(c.Mk)} sau giờ ra");
                     var wk = AttendanceRules.WeekText(c, ctx); if (wk != "") tip.Add(wk);
                     var ov = AttendanceRules.OverText(c, ctx); if (ov != "") tip.Add(ov);
                     if (c?.Ot > 0)
