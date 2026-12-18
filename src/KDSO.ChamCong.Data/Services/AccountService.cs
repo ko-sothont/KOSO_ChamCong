@@ -141,6 +141,69 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         return null;
     }
 
+    /// <summary>Feed tables whose rows written by the person are about the person (deleted with them).</summary>
+    private static readonly HashSet<Type> ActivityTables = [typeof(GroupFeed), typeof(OtFeed), typeof(Notification)];
+
+    /// <summary>
+    /// DECISIONS 55: Admin deletes an employee forever, in one transaction: every row about the person (attendance,
+    /// OT, leave, history, feeds, notifications, month rows, project memberships…) and the login account. Links from
+    /// other people's records (manager, approver, "done by") are cleared, those records stay. Returns the name.
+    /// DECISIONS 59: only for an employee already deleted (hidden, DECISIONS 57), from the "Đã xoá" list.
+    /// </summary>
+    public async Task<string> DeleteForeverAsync(int employeeId)
+    {
+        await access.LoadAsync(force: true);
+        access.Demand(access.IsAdmin(), "Chỉ Admin mới thực hiện được thao tác này");
+        if (access.MeEmp() == employeeId) throw new InvalidOperationException("Không thể tự xoá chính mình");
+        db.ChangeTracker.Clear();
+        var e = await db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Id == employeeId)
+            ?? throw new InvalidOperationException("Không tìm thấy nhân viên");
+        if (e.DeletedAt == null)
+            throw new InvalidOperationException("Chỉ xoá vĩnh viễn được nhân viên trong mục Đã xoá. Bấm Xoá nhân viên… trước");
+        var email = string.IsNullOrWhiteSpace(e.Email) ? null : e.Email.Trim();
+        var mailNorm = email?.ToUpperInvariant();
+
+        var deletes = new List<(Type Type, string Sql)>();
+        var clears = new List<string>();
+        foreach (var et in db.Model.GetEntityTypes())
+            foreach (var fk in et.GetForeignKeys())
+            {
+                if (fk.PrincipalEntityType.ClrType != typeof(Employee) || fk.Properties.Count != 1) continue;
+                var p = fk.Properties[0];
+                var table = et.GetTableMappings()
+                    .Select(m => m.Table).FirstOrDefault(t => t.FindColumn(p) != null);
+                if (table == null) continue;
+                var col = table.FindColumn(p)!.Name;
+                var name = table.Schema == null ? $"[{table.Name}]" : $"[{table.Schema}].[{table.Name}]";
+                var own = p.Name is "EmployeeId" or "UserId" or "ToEmp" || ActivityTables.Contains(et.ClrType);
+                if (et.ClrType == typeof(AppUser)) continue; // the account is removed below
+                if (own && et.ClrType != typeof(Employee)) deletes.Add((et.ClrType, $"DELETE FROM {name} WHERE [{col}] = {{0}}"));
+                else if (p.IsNullable) clears.Add($"UPDATE {name} SET [{col}] = NULL WHERE [{col}] = {{0}}");
+            }
+        // Attendance rows point at leave requests: remove them first.
+        deletes = deletes.OrderBy(d => d.Type == typeof(Attendance) ? 0 : 1).ToList();
+
+        await using var tx = await db.Database.BeginTransactionAsync();
+        foreach (var sql in clears) await db.Database.ExecuteSqlRawAsync(sql, employeeId);
+        await db.Attendance.Where(a => a.LateApproverId == employeeId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LateApproverId, (int?)null));
+        await db.Attendance.Where(a => a.LateDecidedBy == employeeId).ExecuteUpdateAsync(s => s.SetProperty(a => a.LateDecidedBy, (int?)null));
+        foreach (var d in deletes) await db.Database.ExecuteSqlRawAsync(d.Sql, employeeId);
+        await db.Users.Where(u => u.UserId == employeeId || (mailNorm != null && u.NormalizedEmail == mailNorm)).ExecuteDeleteAsync();
+        if (email != null) await db.Owners.Where(o => o.Email == email).ExecuteDeleteAsync();
+        db.Employees.Remove(await db.Employees.FirstAsync(x => x.Id == employeeId));
+        db.DataEdits.Add(new DataEdit
+        {
+            Id = Guid.NewGuid(), At = time.GetUtcNow(), ByEmp = access.MeEmp(), TableName = "users", Action = "delete",
+            RowKey = $"user_id={employeeId}; code={e.Code}",
+            Changes = JsonSerializer.Serialize(new[] { new[] { "Họ tên", e.Name, "" }, new[] { "Email", email ?? "", "" } }),
+        });
+        await db.SaveChangesAsync();
+        await tx.CommitAsync();
+        db.ChangeTracker.Clear();
+        await access.LoadAsync(force: true);
+        return e.Name;
+    }
+
     /// <summary>DECISIONS 58: why a password would be refused (confirmation, password policy), or null when it is fine.</summary>
     public async Task<string?> PasswordProblemAsync(string password, string confirm)
     {

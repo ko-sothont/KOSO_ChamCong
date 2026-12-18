@@ -391,3 +391,4 @@ button.ghost.delbtn{color:var(--red);box-shadow:inset 0 0 0 1.5px var(--red)}
 button.delok{background:var(--red)}
 #deldlg{max-width:520px}#deldlg p{margin:0 0 10px;line-height:1.5}
 .edel{margin-top:22px}.edel summary{cursor:pointer;font-weight:700;padding:6px 0}
+.edelbtns{white-space:nowrap}.edelbtns button+button{margin-left:6px}.etbl tr.eleft .edelbtns{opacity:1}#purgedlg{max-width:520px}#purgedlg p{margin:0 0 10px;line-height:1.5}

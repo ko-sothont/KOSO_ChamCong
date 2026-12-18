@@ -3,6 +3,7 @@
 @inherits PageBase
 @inject EmployeeService Emps
 @inject AccountService Accounts
+@inject ChangeNotifier Notifier
 
 <PageTitle>Nhân viên · Chấm công</PageTitle>
 
@@ -43,7 +44,8 @@ else
                         <tr class="eleft"><td>@e.Code</td><td><b>@e.Name</b></td><td>@e.Email</td><td>@e.JobTitle</td>
                             <td>@e.DeletedAt?.ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm")</td>
                             <td>@(Access.Emp(e.DeletedBy)?.Name ?? "Admin")</td>
-                            <td><button type="button" style="min-height:34px" @onclick="() => Restore(e)">Khôi phục</button></td></tr>
+                            <td class="edelbtns"><button type="button" style="min-height:34px" @onclick="() => Restore(e)">Khôi phục</button>
+                                <button type="button" class="delok" style="min-height:34px" @onclick="() => AskPurge(e)">Xoá vĩnh viễn</button></td></tr>
                     }
                 </tbody>
             </table></div>
@@ -132,7 +134,42 @@ else
         <button type="button" class="delok" disabled="@(!DeleteAgreed)" @onclick="DeleteEmp">Xác nhận xoá</button></div>
 </div></dialog>
 
+<dialog id="purgedlg" aria-labelledby="purgedlg-h"><div class="lf">
+    <h3 id="purgedlg-h">Xoá vĩnh viễn nhân viên?</h3>
+    @if (_purge != null)
+    {
+        <p>Bạn có chắc muốn xoá vĩnh viễn <b>@_purge.Name</b> (@_purge.Code@(string.IsNullOrEmpty(_purge.Email) ? "" : " · " + _purge.Email))?</p>
+    }
+    <p>Tất cả thông tin liên quan đến nhân viên này sẽ bị xoá hết khỏi database, <b>kể cả tài khoản đăng nhập</b>: chấm công, tăng ca, nghỉ phép, đi trễ, lịch sử sửa hồ sơ, thông báo, bảng công đã chốt, dự án và công việc được giao.</p>
+    <div class="err" style="margin:0 0 10px">Không khôi phục lại được.</div>
+    <label>Gõ <b>đồng ý</b> vào ô dưới đây để xác nhận
+        <input @bind="_delText" @bind:event="oninput" autocomplete="off" placeholder="đồng ý" /></label>
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("purgedlg")'>Huỷ</button>
+        <button type="button" class="delok" disabled="@(!DeleteAgreed)" @onclick="Purge">Xác nhận xoá vĩnh viễn</button></div>
+</div></dialog>
+
 @code {
+    private Employee? _purge;
+
+    private async Task AskPurge(Employee e)
+    {
+        _purge = e; _delText = "";
+        await ShowDialog("purgedlg");
+    }
+
+    private async Task Purge()
+    {
+        if (!DeleteAgreed || _purge is not { } p) return;
+        string? name = null;
+        await CloseDialog("purgedlg");
+        if (await Run(async () => name = await Accounts.DeleteForeverAsync(p.Id)))
+        {
+            Toaster?.Show($"Đã xoá vĩnh viễn {name}");
+            Notifier.Publish(new ChangeEvent("employees", p.Id, null));
+        }
+        _purge = null;
+    }
+
     private IReadOnlyList<Employee> _list = [];
     private IReadOnlyList<Employee> _deleted = [];
     private IReadOnlyDictionary<int, string> _acc = new Dictionary<int, string>();
