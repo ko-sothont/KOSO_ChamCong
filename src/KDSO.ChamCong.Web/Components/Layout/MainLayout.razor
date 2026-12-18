@@ -160,6 +160,7 @@
     private static (string Url, string Label)? NoteLink(Notification n) =>
         n.Kind == "late" && (n.Text.EndsWith("chờ Admin duyệt") || n.Text.EndsWith(AttendanceService.LateNoteSuffix)) ? ("/#duyet-di-tre", "Mở để duyệt")
         : n.Kind == "ot" && n.Text.EndsWith(", chờ bạn duyệt") ? ("/tang-ca", "Mở để duyệt")
+        : n.Kind == "leave" && n.Text.EndsWith(", chờ bạn duyệt") ? ("/nghi-phep", "Mở để duyệt")
         : n.Kind == "weekneg" ? ("/bang-cong", "Xem Bảng công")
         : n.Kind == "birthday" ? ("/nhan-vien", "Xem nhân viên") : null;
 
