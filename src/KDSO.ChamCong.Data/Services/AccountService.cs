@@ -118,8 +118,43 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         if (e != null && (e.Status == UserStatus.Locked || e.IsLeftOn(today)) && !isOwner) return LoginCheck.Left;
         var u = await users.FindByEmailAsync(email);
         if (u != null && IsDisabled(u) && !isOwner) return LoginCheck.Disabled;
-        if (u == null || !await users.HasPasswordAsync(u)) return LoginCheck.NotActivated;
+        if (u == null || !(await users.HasPasswordAsync(u) || (await users.GetLoginsAsync(u)).Count > 0)) return LoginCheck.NotActivated;
         return LoginCheck.Ok;
+    }
+
+    /// <summary>
+    /// DECISIONS 53: sign in with an external provider (Google). The provider's verified email must belong to an employee
+    /// (or an owner); left / locked / disabled accounts are refused like the password sign in. No activation code needed:
+    /// the account is created if missing and the provider login is linked to it.
+    /// </summary>
+    public async Task<(LoginCheck Check, AppUser? User)> ExternalSignInAsync(string email, string provider, string key)
+    {
+        email = email.Trim().ToLowerInvariant();
+        var check = await CheckAsync(email);
+        if (check is LoginCheck.Unknown or LoginCheck.Left or LoginCheck.Disabled) return (check, null);
+        var u = await users.FindByLoginAsync(provider, key);
+        if (u != null && !string.Equals(u.Email, email, StringComparison.OrdinalIgnoreCase)) u = null; // Google email changed
+        u ??= await users.FindByEmailAsync(email);
+        if (u == null)
+        {
+            u = new AppUser { UserName = email, Email = email, EmailConfirmed = true };
+            var r = await users.CreateAsync(u);
+            if (!r.Succeeded) throw new InvalidOperationException(string.Join("; ", r.Errors.Select(x => x.Description)));
+        }
+        var e = await db.Employees.AsNoTracking().FirstOrDefaultAsync(x => x.Email == email);
+        if (e != null && u.UserId != e.Id)
+        {
+            foreach (var old in await db.Users.Where(x => x.UserId == e.Id && x.Id != u.Id).ToListAsync()) old.UserId = null;
+            await db.SaveChangesAsync();
+            u.UserId = e.Id;
+            await users.UpdateAsync(u);
+        }
+        if (await users.FindByLoginAsync(provider, key) == null)
+        {
+            var r = await users.AddLoginAsync(u, new UserLoginInfo(provider, key, provider));
+            if (!r.Succeeded) throw new InvalidOperationException(string.Join("; ", r.Errors.Select(x => x.Description)));
+        }
+        return (LoginCheck.Ok, u);
     }
 
     public async Task<string?> ActivateAsync(string email, string code, string password, string confirm)
@@ -160,6 +195,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         var accounts = await db.Users.AsNoTracking().ToListAsync();
         var byEmail = accounts.Where(u => u.Email != null).GroupBy(u => u.Email!.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.First());
         var owners = (await db.Owners.AsNoTracking().Select(o => o.Email).ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var linked = (await db.UserLogins.AsNoTracking().Select(l => l.UserId).ToListAsync()).ToHashSet(); // DECISIONS 53
         return access.Employees.Values.OrderBy(e => e.Sort).ThenBy(e => e.Id).Select(e =>
         {
             var u = e.Email == null ? null : byEmail.GetValueOrDefault(e.Email.ToLowerInvariant());
@@ -169,7 +205,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
                 : u == null ? AccountState.NoCode
                 : IsDisabled(u) ? AccountState.Disabled
                 : u.LockoutEnd > now ? AccountState.TempLocked
-                : u.PasswordHash != null ? AccountState.Active
+                : u.PasswordHash != null || linked.Contains(u.Id) ? AccountState.Active
                 : u.ActivationCodeHash == null ? AccountState.NoCode
                 : u.ActivationExpires < now ? AccountState.Expired
                 : AccountState.Pending;
@@ -224,7 +260,7 @@ public sealed class AccountService(AppDbContext db, UserManager<AppUser> users, 
         return StateText(u == null ? AccountState.NoCode
             : IsDisabled(u) ? AccountState.Disabled
             : u.LockoutEnd > now ? AccountState.TempLocked
-            : u.PasswordHash != null ? AccountState.Active
+            : u.PasswordHash != null || (await users.GetLoginsAsync(u)).Count > 0 ? AccountState.Active
             : u.ActivationCodeHash == null ? AccountState.NoCode
             : u.ActivationExpires < now ? AccountState.Expired
             : AccountState.Pending);

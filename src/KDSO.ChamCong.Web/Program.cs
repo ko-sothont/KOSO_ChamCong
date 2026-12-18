@@ -17,7 +17,9 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddDbContext<AppDbContext>(o =>
     o.UseSqlServer(builder.Configuration.GetConnectionString("Default")), ServiceLifetime.Transient, ServiceLifetime.Singleton);
 
-builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme).AddIdentityCookies();
+var auth = builder.Services.AddAuthentication(IdentityConstants.ApplicationScheme);
+auth.AddIdentityCookies();
+auth.AddGoogleSignIn(builder.Configuration);
 builder.Services.AddAuthorization();
 builder.Services.AddIdentityCore<AppUser>(o =>
     {
@@ -136,6 +138,7 @@ app.UseAntiforgery();
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 app.MapAccountEndpoints();
+app.MapGoogleSignIn();
 
 app.Run();
 

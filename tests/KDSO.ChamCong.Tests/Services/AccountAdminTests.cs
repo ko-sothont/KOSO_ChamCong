@@ -108,6 +108,53 @@ public sealed class AccountAdminTests : IAsyncLifetime
         await Assert.ThrowsAsync<InvalidOperationException>(() => As("NV001").LockAsync(E("NV001")));
     }
 
+    // DECISIONS 53: Google sign-in, matched by the verified Google email against the employee list.
+    [Fact]
+    public async Task Google_sign_in_creates_and_links_the_account_without_activation_code()
+    {
+        var acc = As("NV001");
+        Assert.Equal(LoginCheck.NotActivated, await acc.CheckAsync("nv003@demo.local"));
+        var (check, user) = await acc.ExternalSignInAsync("NV003@Demo.Local", "Google", "g-3");
+        Assert.Equal(LoginCheck.Ok, check);
+        Assert.NotNull(user);
+        Assert.Equal(E("NV003"), user!.UserId);
+        Assert.Equal(LoginCheck.Ok, await acc.CheckAsync("nv003@demo.local")); // cookie stays valid without a password
+        Assert.Equal(AccountState.Active, (await acc.AccountsAsync()).Single(r => r.EmpId == E("NV003")).State);
+
+        var (again, same) = await As("NV001").ExternalSignInAsync("nv003@demo.local", "Google", "g-3");
+        Assert.Equal(LoginCheck.Ok, again);
+        Assert.Equal(user.Id, same!.Id);
+    }
+
+    [Fact]
+    public async Task Google_sign_in_links_an_existing_password_account()
+    {
+        var (check, user) = await As("NV001").ExternalSignInAsync("nv002@demo.local", "Google", "g-2");
+        Assert.Equal(LoginCheck.Ok, check);
+        var users = _sp.CreateScope().ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+        var u = await users.FindByEmailAsync("nv002@demo.local");
+        Assert.Equal(u!.Id, user!.Id);
+        Assert.Single(await users.GetLoginsAsync(u));
+        Assert.True(await users.HasPasswordAsync(u));
+    }
+
+    [Fact]
+    public async Task Google_sign_in_refuses_unknown_left_and_locked_accounts()
+    {
+        Assert.Equal(LoginCheck.Unknown, (await As("NV001").ExternalSignInAsync("la@gmail.com", "Google", "g-x")).Check);
+        await using (var db = Db())
+        {
+            var e = await db.Employees.FindAsync(E("NV003"));
+            e!.LeftOn = new VnClock(_time).Today.AddDays(-1);
+            await db.SaveChangesAsync();
+        }
+        var (left, none) = await As("NV001").ExternalSignInAsync("nv003@demo.local", "Google", "g-3");
+        Assert.Equal(LoginCheck.Left, left);
+        Assert.Null(none);
+        await As("NV001").LockAsync(E("NV002"));
+        Assert.Equal(LoginCheck.Disabled, (await As("NV001").ExternalSignInAsync("nv002@demo.local", "Google", "g-2")).Check);
+    }
+
     [Fact]
     public async Task Left_employee_is_locked_and_cannot_sign_in()
     {

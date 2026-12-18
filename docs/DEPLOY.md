@@ -312,6 +312,53 @@ Nhược điểm: thêm / bớt nhân viên phải sửa cả danh sách này.
 - Người nghỉ việc / bị khoá không đăng nhập được, kể cả từ ngoài.
 - Muốn tắt truy cập từ ngoài ngay: dừng dịch vụ **Cloudflared agent** trong services.msc.
 
+
+## 16. Đăng nhập bằng tài khoản Google
+Nhân viên bấm **Đăng nhập bằng Google** trên trang đăng nhập, chọn tài khoản Google, vào thẳng web — không cần mã kích hoạt, không cần nhớ mật khẩu.
+Chỉ vào được khi **email Google trùng email nhân viên** Admin đã khai ở tab Nhân viên. Người nghỉ việc / bị khoá vẫn bị chặn.
+Nút chỉ hiện khi đã làm các bước dưới.
+
+### 16.1 Tạo mã OAuth trên Google Cloud
+1. Vào https://console.cloud.google.com → đăng nhập tài khoản Google của công ty → **Select a project → New project**, tên `KDSO Cham cong` → **Create**.
+2. Menu **APIs & Services → OAuth consent screen** (hoặc **Google Auth Platform → Branding**):
+   - App name: `KDSO Chấm công`, User support email: email của bạn.
+   - Audience: **External** (nếu công ty dùng Google Workspace và mọi người đều có email công ty thì chọn **Internal**).
+   - Contact email: email của bạn → **Create**.
+   - Nếu chọn External: ở **Audience** bấm **Publish app** (để ai có email trong danh sách nhân viên cũng đăng nhập được; web chỉ đọc tên và email).
+3. **Clients → Create client** (hoặc **Credentials → Create credentials → OAuth client ID**):
+   - Application type: **Web application**, Name: `KDSO web`.
+   - **Authorized redirect URIs** → thêm từng dòng:
+     - `https://koso-nghiphep.com/signin-google`
+     - `https://chamcong.kdso.local/signin-google` (địa chỉ trong LAN, nếu dùng HTTPS)
+     - `http://localhost:5174/signin-google` (máy chạy thử)
+   - **Create** → hiện **Client ID** và **Client secret**. Giữ kín Client secret, không chụp màn hình gửi đi.
+
+> Google **không chấp nhận** địa chỉ dạng IP nội bộ (`http://192.168.x.x`). Trong LAN phải mở web bằng tên miền có HTTPS (mục 7) hoặc `localhost` thì nút Google mới dùng được; đăng nhập email + mật khẩu vẫn dùng bình thường ở mọi địa chỉ.
+
+### 16.2 Khai báo cho web
+Mở `appsettings.Production.json` (mục 5), thêm khối:
+```json
+"Authentication": {
+  "Google": {
+    "ClientId": "<Client ID>",
+    "ClientSecret": "<Client secret>"
+  }
+}
+```
+Lưu → khởi động lại site trên IIS. Trang đăng nhập có thêm nút **Đăng nhập bằng Google**.
+
+### 16.3 Cho đường hầm Cloudflare cho qua (nếu dùng mục 15)
+Dòng `path` đầu tiên của đường hầm phải có thêm `account/google|account/google/done|signin-google`:
+```
+^/(nghi-phep|dang-nhap|kich-hoat|dang-xuat|account/login|account/activate|account/google|account/google/done|signin-google|not-found|Error)/?$
+```
+- Đường hầm dùng tệp `config.yml`: sửa dòng đó (tệp mẫu `deploy\cloudflared\config.yml` đã có sẵn) rồi khởi động lại dịch vụ **Cloudflared agent**.
+- Đường hầm tạo trên trang web Cloudflare: **Zero Trust → Networks → Tunnels →** tên đường hầm **→ Configure → Public Hostname** → sửa dòng có Path dài nhất → dán chuỗi trên vào **Path** → **Save**.
+
+### 16.4 Kiểm tra
+1. Mở trang đăng nhập → bấm **Đăng nhập bằng Google** → chọn tài khoản có email nhân viên → vào được web; tab **Tài khoản** hiện "Đang dùng".
+2. Thử một tài khoản Google không có trong danh sách → báo "Email Google này chưa được Admin thêm vào danh sách nhân viên…".
+
 ## Xử lý sự cố thường gặp
 
 | Hiện tượng | Cách xử lý |

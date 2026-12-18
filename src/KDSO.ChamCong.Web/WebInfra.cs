@@ -67,6 +67,6 @@ public static class AccountEndpoints
         });
     }
 
-    private static string Safe(string? url) =>
+    public static string Safe(string? url) =>
         !string.IsNullOrEmpty(url) && url.StartsWith('/') && !url.StartsWith("//") && !url.StartsWith("/\\") ? url : "/";
 }

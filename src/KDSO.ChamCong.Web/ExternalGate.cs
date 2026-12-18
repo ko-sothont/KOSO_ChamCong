@@ -22,7 +22,8 @@ public static class ExternalGate
     public const string LeavePath = "/nghi-phep";
     private const string CfHeader = "Cf-Connecting-IP";
 
-    private static readonly string[] Pages = [LeavePath, "/dang-nhap", "/kich-hoat", "/dang-xuat", "/account/login", "/account/activate", "/not-found", "/Error"];
+    private static readonly string[] Pages = [LeavePath, "/dang-nhap", "/kich-hoat", "/dang-xuat", "/account/login", "/account/activate",
+        "/account/google", "/account/google/done", GoogleAuth.CallbackPath, "/not-found", "/Error"];
     private static readonly string[] Prefixes = ["/_framework/", "/_content/", "/_blazor"];
     private static readonly string[] AssetExt = [".css", ".js", ".mjs", ".map", ".png", ".svg", ".ico", ".woff", ".woff2", ".webmanifest"];
     private static readonly HashSet<Type> AllowedPages = [typeof(NghiPhep), typeof(Login), typeof(Activate), typeof(NotFound), typeof(Error)];
