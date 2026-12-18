@@ -194,6 +194,37 @@ public sealed class OrgSettingsTests(OrgDbFixture fx) : IClassFixture<OrgDbFixtu
         finally { await adm.Emps.MoveAsync(I["NVC"], "NVB"); }
     }
 
+    // DECISIONS 60: one Admin notification per month listing the birthdays, none when nobody has one.
+    [Fact]
+    public async Task Birthday_notice_goes_to_admin_once_a_month_only_when_someone_has_one()
+    {
+        await using (var db = fx.NewDb())
+        {
+            (await db.Employees.FindAsync(I["NVA"]))!.Dob = new DateTime(1995, 1, 9);
+            (await db.Employees.FindAsync(I["NVB"]))!.Dob = new DateTime(1990, 1, 2);
+            var c = (await db.Employees.FindAsync(I["NVC"]))!; c.Dob = new DateTime(1993, 1, 15); c.DeletedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+        }
+        try
+        {
+            await using var db = fx.NewDb();
+            Assert.Equal(0, await EmployeeService.NotifyBirthdaysAsync(db, new DateTime(2027, 2, 1))); // nobody in February
+            Assert.Equal(1, await EmployeeService.NotifyBirthdaysAsync(db, new DateTime(2027, 1, 1)));
+            Assert.Equal(0, await EmployeeService.NotifyBirthdaysAsync(db, new DateTime(2027, 1, 1))); // once
+            var n = await db.Notifications.SingleAsync(x => x.Kind == "birthday");
+            Assert.Null(n.ToEmp); // to Admin only
+            Assert.Equal("birthday:2027-01", n.Ref);
+            Assert.Equal("Tháng 1/2027 có 2 nhân viên sinh nhật: Lê Văn B (02/01), Nguyễn Văn A (09/01).", n.Text); // deleted C left out
+        }
+        finally
+        {
+            await using var db = fx.NewDb();
+            foreach (var k in new[] { "NVA", "NVB", "NVC" }) { var e = (await db.Employees.FindAsync(I[k]))!; e.Dob = null; e.DeletedAt = null; }
+            await db.Notifications.Where(x => x.Kind == "birthday").ExecuteDeleteAsync();
+            await db.SaveChangesAsync();
+        }
+    }
+
     // DECISIONS 57: "delete" only hides the employee; data stays and the Admin can restore.
     [Fact]
     public async Task Deleting_hides_the_employee_keeps_data_and_restore_brings_them_back()

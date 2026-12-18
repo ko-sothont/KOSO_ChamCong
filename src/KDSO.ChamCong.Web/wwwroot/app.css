@@ -392,3 +392,4 @@ button.delok{background:var(--red)}
 #deldlg{max-width:520px}#deldlg p{margin:0 0 10px;line-height:1.5}
 .edel{margin-top:22px}.edel summary{cursor:pointer;font-weight:700;padding:6px 0}
 .edelbtns{white-space:nowrap}.edelbtns button+button{margin-left:6px}.etbl tr.eleft .edelbtns{opacity:1}#purgedlg{max-width:520px}#purgedlg p{margin:0 0 10px;line-height:1.5}
+dialog.bday{max-width:440px;text-align:center;border-top:4px solid var(--amber)}dialog.bday .bdcake{font-size:56px;line-height:1.1;margin:4px 0 6px}dialog.bday h3{font-size:22px;margin:0 0 10px}dialog.bday p{margin:0 0 6px;line-height:1.55;font-size:16px}dialog.bday .btns{justify-content:center}

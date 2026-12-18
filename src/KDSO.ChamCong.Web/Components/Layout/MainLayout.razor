@@ -66,6 +66,15 @@
             <div class="btns"><button type="button" class="ghost" @onclick="WnGo">Xem Bảng công</button><button>Đã hiểu</button></div>
         </form></dialog>
     }
+    @if (_bday)
+    {
+        <dialog id="bddlg" class="bday" aria-labelledby="bddlg-h"><form method="dialog">
+            <div class="bdcake" aria-hidden="true">🎂</div>
+            <h3 id="bddlg-h">Chúc mừng sinh nhật, @_who!</h3>
+            <p>Chúc bạn tuổi mới thật nhiều sức khoẻ, niềm vui và thành công. Cảm ơn bạn đã luôn đồng hành cùng công ty!</p>
+            <div class="btns"><button>Cảm ơn</button></div>
+        </form></dialog>
+    }
 </Toaster>
 
 <div id="blazor-error-ui" data-nosnippet>
@@ -87,11 +96,22 @@
     /// <summary>DECISIONS 51: on the week's last working day, pop up the H âm tuần still owed, once a day per browser.</summary>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (_wnDone || _wn == null) return;
-        _wnDone = true;
-        if (await JS.InvokeAsync<bool>("kd.onceToday", "kd-wn-" + Access.Clock.Today.ToString("yyyy-MM-dd") + "-" + Access.MeEmp()))
-            await JS.InvokeVoidAsync("kd.show", "wndlg");
+        if (!_wnDone && _wn != null)
+        {
+            _wnDone = true;
+            if (await JS.InvokeAsync<bool>("kd.onceToday", "kd-wn-" + Access.Clock.Today.ToString("yyyy-MM-dd") + "-" + Access.MeEmp()))
+                await JS.InvokeVoidAsync("kd.show", "wndlg");
+        }
+        // DECISIONS 60: birthday greeting on the employee's birthday, once a day per browser (on top of any other popup).
+        if (_bday && !_bdayDone)
+        {
+            _bdayDone = true;
+            if (await JS.InvokeAsync<bool>("kd.onceToday", "kd-bd-" + Access.Clock.Today.ToString("yyyy-MM-dd") + "-" + Access.MeEmp()))
+                await JS.InvokeVoidAsync("kd.show", "bddlg");
+        }
     }
+
+    private bool _bday, _bdayDone;
 
     protected override async Task OnInitializedAsync()
     {
@@ -104,6 +124,7 @@
         Nav.LocationChanged += OnNav;
         _unread = await Feed.UnreadAsync();
         _wn = await Att.MyWeekNegWarnAsync();
+        _bday = KDSO.ChamCong.Core.Rules.Birthdays.IsOn(e?.Dob, Access.Clock.Today);
         _ready = true;
         Notifier.Changed += OnChanged;
     }
@@ -139,7 +160,8 @@
     private static (string Url, string Label)? NoteLink(Notification n) =>
         n.Kind == "late" && (n.Text.EndsWith("chờ Admin duyệt") || n.Text.EndsWith(AttendanceService.LateNoteSuffix)) ? ("/#duyet-di-tre", "Mở để duyệt")
         : n.Kind == "ot" && n.Text.EndsWith(", chờ bạn duyệt") ? ("/tang-ca", "Mở để duyệt")
-        : n.Kind == "weekneg" ? ("/bang-cong", "Xem Bảng công") : null;
+        : n.Kind == "weekneg" ? ("/bang-cong", "Xem Bảng công")
+        : n.Kind == "birthday" ? ("/nhan-vien", "Xem nhân viên") : null;
 
     private async Task WnGo()
     {

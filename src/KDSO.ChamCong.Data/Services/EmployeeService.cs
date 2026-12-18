@@ -244,6 +244,24 @@ public sealed class EmployeeService(AppDbContext db, AccessService access, Chang
         await db.Employees.Where(e => e.LeftOn != null && e.LeftOn < today.Date && e.Status != UserStatus.Locked)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.Status, UserStatus.Locked));
 
+    /// <summary>
+    /// DECISIONS 60: on the first day of a month (first hourly run of the month), one notification to Admin listing the
+    /// birthdays of current employees in the month; nothing when nobody has one. Returns how many were added (0 or 1).
+    /// </summary>
+    public static async Task<int> NotifyBirthdaysAsync(AppDbContext db, DateTime today)
+    {
+        var key = $"birthday:{today:yyyy-MM}";
+        if (await db.Notifications.AnyAsync(n => n.Kind == "birthday" && n.Ref == key)) return 0;
+        var emps = await db.Employees.AsNoTracking()
+            .Where(e => e.Dob != null && e.DeletedAt == null && e.Status != UserStatus.Locked).ToListAsync();
+        var text = KDSO.ChamCong.Core.Rules.Birthdays.MonthNotice(
+            emps.Where(e => !e.IsLeftOn(today)).Select(e => (e.Name, e.Dob)), today.Year, today.Month);
+        if (text == null) return 0;
+        FeedService.Notify(db, null, null, "birthday", text, key);
+        await db.SaveChangesAsync();
+        return 1;
+    }
+
     /// <summary>Employees for the org chart (tab Tổ chức): Admin or general manager (reference FULL).</summary>
     public async Task<IReadOnlyList<Employee>> OrgAsync()
     {

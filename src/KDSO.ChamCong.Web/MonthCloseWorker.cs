@@ -32,6 +32,11 @@ public sealed class MonthCloseWorker(IServiceScopeFactory scopes, ILogger<MonthC
                     log.LogInformation("H âm tuần reminder sent to {Count} employee(s)", warned);
                     scope.ServiceProvider.GetRequiredService<ChangeNotifier>().Publish(new ChangeEvent("notifications", null, null));
                 }
+                if (await EmployeeService.NotifyBirthdaysAsync(db, scope.ServiceProvider.GetRequiredService<VnClock>().Today) > 0)
+                {
+                    log.LogInformation("Birthday notice sent to Admin");
+                    scope.ServiceProvider.GetRequiredService<ChangeNotifier>().Publish(new ChangeEvent("notifications", null, null));
+                }
                 var closed = await RunOnceAsync(scope.ServiceProvider);
                 if (closed.Count > 0) log.LogInformation("Auto close: {Months}", string.Join(", ", closed));
             }

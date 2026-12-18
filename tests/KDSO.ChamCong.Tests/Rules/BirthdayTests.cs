@@ -1,0 +1,36 @@
+using KDSO.ChamCong.Core.Rules;
+
+namespace KDSO.ChamCong.Tests.Rules;
+
+/// <summary>DECISIONS 60: birthdays (Admin monthly notice, greeting on the day).</summary>
+public class BirthdayTests
+{
+    [Fact]
+    public void Birthday_matches_day_and_month_any_year()
+    {
+        Assert.True(Birthdays.IsOn(new DateTime(1990, 12, 18), new DateTime(2026, 12, 18)));
+        Assert.False(Birthdays.IsOn(new DateTime(1990, 12, 18), new DateTime(2026, 12, 19)));
+        Assert.False(Birthdays.IsOn(null, new DateTime(2026, 12, 18)));
+    }
+
+    [Fact]
+    public void Feb_29_birthday_is_on_Feb_28_in_common_years()
+    {
+        var dob = new DateTime(1996, 2, 29);
+        Assert.True(Birthdays.IsOn(dob, new DateTime(2027, 2, 28)));
+        Assert.False(Birthdays.IsOn(dob, new DateTime(2028, 2, 28)));
+        Assert.True(Birthdays.IsOn(dob, new DateTime(2028, 2, 29)));
+        Assert.Equal(new DateTime(2027, 2, 28), Birthdays.DayIn(dob, 2027));
+    }
+
+    [Fact]
+    public void Month_notice_lists_people_by_day_or_is_null_when_nobody()
+    {
+        var people = new (string Name, DateTime? Dob)[]
+        {
+            ("Trần B", new DateTime(1992, 1, 20)), ("Lê A", new DateTime(1990, 1, 5)), ("Võ C", new DateTime(1991, 3, 1)), ("Không ngày", null),
+        };
+        Assert.Equal("Tháng 1/2027 có 2 nhân viên sinh nhật: Lê A (05/01), Trần B (20/01).", Birthdays.MonthNotice(people, 2027, 1));
+        Assert.Null(Birthdays.MonthNotice(people, 2027, 2));
+    }
+}
