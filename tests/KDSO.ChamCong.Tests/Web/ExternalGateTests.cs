@@ -60,6 +60,7 @@ public class ExternalGateTests
     [InlineData("/account/google", true)]
     [InlineData("/account/google/done", true)]
     [InlineData("/signin-google", true)]
+    [InlineData("/chinh-sach-bao-mat", true)]
     [InlineData("/not-found", true)]
     [InlineData("/_framework/blazor.web.js", true)]
     [InlineData("/_blazor", true)]
@@ -84,6 +85,7 @@ public class ExternalGateTests
         Assert.True(ExternalGate.PageAllowed(typeof(KDSO.ChamCong.Web.Components.Pages.NghiPhep)));
         Assert.True(ExternalGate.PageAllowed(typeof(KDSO.ChamCong.Web.Components.Account.Login)));
         Assert.True(ExternalGate.PageAllowed(typeof(KDSO.ChamCong.Web.Components.Account.Activate)));
+        Assert.True(ExternalGate.PageAllowed(typeof(KDSO.ChamCong.Web.Components.Account.Privacy)));
         Assert.False(ExternalGate.PageAllowed(typeof(KDSO.ChamCong.Web.Components.Pages.ChamCong)));
         Assert.False(ExternalGate.PageAllowed(typeof(KDSO.ChamCong.Web.Components.Pages.DuLieu)));
     }

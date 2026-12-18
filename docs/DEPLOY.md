@@ -350,7 +350,7 @@ Lưu → khởi động lại site trên IIS. Trang đăng nhập có thêm nút
 ### 16.3 Cho đường hầm Cloudflare cho qua (nếu dùng mục 15)
 Dòng `path` đầu tiên của đường hầm phải có thêm `account/google|account/google/done|signin-google`:
 ```
-^/(nghi-phep|dang-nhap|kich-hoat|dang-xuat|account/login|account/activate|account/google|account/google/done|signin-google|not-found|Error)/?$
+^/(nghi-phep|dang-nhap|kich-hoat|dang-xuat|account/login|account/activate|account/google|account/google/done|signin-google|chinh-sach-bao-mat|not-found|Error)/?$
 ```
 - Đường hầm dùng tệp `config.yml`: sửa dòng đó (tệp mẫu `deploy\cloudflared\config.yml` đã có sẵn) rồi khởi động lại dịch vụ **Cloudflared agent**.
 - Đường hầm tạo trên trang web Cloudflare: **Zero Trust → Networks → Tunnels →** tên đường hầm **→ Configure → Public Hostname** → sửa dòng có Path dài nhất → dán chuỗi trên vào **Path** → **Save**.

@@ -7,7 +7,7 @@ credentials-file: C:\cloudflared\<TUNNEL-ID>.json
 ingress:
   # Pages and sign-in
   - hostname: nghiphep.<TEN-MIEN>
-    path: ^/(nghi-phep|dang-nhap|kich-hoat|dang-xuat|account/login|account/activate|account/google|account/google/done|signin-google|not-found|Error)/?$
+    path: ^/(nghi-phep|dang-nhap|kich-hoat|dang-xuat|account/login|account/activate|account/google|account/google/done|signin-google|chinh-sach-bao-mat|not-found|Error)/?$
     service: http://127.0.0.1:8080
   # Blazor scripts and live connection
   - hostname: nghiphep.<TEN-MIEN>
