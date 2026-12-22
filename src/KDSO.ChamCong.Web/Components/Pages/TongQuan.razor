@@ -144,6 +144,10 @@ else
     <p style="margin:0">@_otAsk</p>
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("otask")'>Không</button><button type="button" @onclick="GoOt">Có, gửi đơn OT</button></div>
 </div></dialog>
+<dialog id="mkask" aria-labelledby="mkask-h"><div class="lf"><h3 id="mkask-h">Bạn chưa bù đủ giờ</h3>
+    <p style="margin:0">@_mkAsk</p>
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("mkask")'>Ở lại bù tiếp</button><button type="button" @onclick="PunchAnyway">Vẫn ra ca</button></div>
+</div></dialog>
 
 @code {
     private Overview? _o;
@@ -195,15 +199,39 @@ else
         return v == "" ? "Nội bộ" : v;
     }
 
+    private string _mkAsk = "";
+
     private async Task Punch()
+    {
+        // DECISIONS 65: checking out before today's late is made up asks first.
+        if (_o != null && PunchText(_o) == "Ra ca" && await Att.CheckoutShortAsync() is { } s)
+        {
+            _mkAsk = s.Text;
+            StateHasChanged();
+            await ShowDialog("mkask");
+            return;
+        }
+        await DoPunch();
+    }
+
+    private async Task PunchAnyway()
+    {
+        await CloseDialog("mkask");
+        await DoPunch();
+    }
+
+    private async Task DoPunch()
     {
         string? msg = null;
         await Run(async () => msg = await Att.PunchAsync());
         if (msg != null) Toaster?.Show(msg);
-        // DECISIONS 37: the đơn đi trễ dialog lives on Chấm công.
-        if (msg != null && msg.StartsWith("Vào ca lúc") && await Att.TodayLateAsync() is var late
-            && late > (await Att.RuleContextAsync()).Settings.LateMakeupMax)
-            Toaster?.Show($"{msg} · muộn {Fmt.Dur(late)}. Bạn có thể gửi đơn đi trễ ở tab Chấm công");
+        // DECISIONS 37/65: the đơn đi trễ dialog lives on Chấm công; over 30' late means Nghỉ điều chỉnh.
+        if (msg != null && msg.StartsWith("Vào ca lúc") && await Att.TodayLateAsync() is var late)
+        {
+            var act = AttendanceRules.LateAction(late, (await Att.RuleContextAsync()).Settings.LateMakeupMax);
+            if (act == "request") Toaster?.Show($"{msg} · muộn {Fmt.Dur(late)}. Bạn có thể gửi đơn đi trễ ở tab Chấm công");
+            else if (act == "offdc") Toaster?.Show($"{msg} · muộn {Fmt.Dur(late)}, quá 30 phút. Hãy xin nghỉ điều chỉnh ở tab Nghỉ phép");
+        }
         if (msg != null && msg.StartsWith("Ra ca tăng ca") && Access.MeEmp() is { } me
             && await Att.GetDayAsync(me, Access.Clock.Today) is { OtIn: { } a, OtOut: { } b } rec && !(rec.Ot is { } ot && ot.ToTime >= b))
         {

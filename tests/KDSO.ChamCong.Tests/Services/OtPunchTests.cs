@@ -96,18 +96,46 @@ public sealed class OtPunchTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Late_request_needs_more_than_30_minutes_late()
+    public async Task Late_under_10_minutes_needs_no_request()
     {
-        await PunchAt("08:20");
+        await PunchAt("08:08");
         var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Svc().SubmitLateAsync("kẹt xe"));
-        Assert.Contains("30 phút", ex.Message);
+        Assert.Contains("10 phút", ex.Message);
+    }
+
+    [Fact]
+    public async Task Late_over_30_minutes_goes_to_adjustment_leave_not_a_late_request()
+    {
+        await PunchAt("08:40");
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Svc().SubmitLateAsync("kẹt xe"));
+        Assert.Contains("nghỉ điều chỉnh", ex.Message);
+    }
+
+    [Fact]
+    public async Task Checking_out_before_the_late_is_made_up_is_warned()
+    {
+        await PunchAt("08:15");
+        _time.SetUtcNow(new DateTimeOffset(Today.Add(TimeSpan.Parse("17:35")), TimeSpan.FromHours(7)));
+        var s = await Svc().CheckoutShortAsync();
+        Assert.NotNull(s);
+        Assert.Equal((15, 5, 10), (s.Late, s.Done, s.Owed));
+        _time.SetUtcNow(new DateTimeOffset(Today.Add(TimeSpan.Parse("17:45")), TimeSpan.FromHours(7)));
+        Assert.Null(await Svc().CheckoutShortAsync());
+    }
+
+    [Fact]
+    public async Task No_make_up_warning_when_on_time_or_over_30_minutes_late()
+    {
+        await PunchAt("08:40");
+        _time.SetUtcNow(new DateTimeOffset(Today.Add(TimeSpan.Parse("17:30")), TimeSpan.FromHours(7)));
+        Assert.Null(await Svc().CheckoutShortAsync());
     }
 
     [Fact]
     public async Task Admin_approves_late_request_and_the_day_is_on_time()
     {
         await AddAdminAsync();
-        await PunchAt("09:00");
+        await PunchAt("08:20");
         await Svc().SubmitLateAsync("kẹt xe");
         Assert.Equal("wait", (await Svc().GetDayAsync(E("NV003"), Today))!.LateStatus);
 
@@ -130,14 +158,14 @@ public sealed class OtPunchTests : IAsyncLifetime
     public async Task Rejected_late_request_keeps_the_late_minutes()
     {
         await AddAdminAsync();
-        await PunchAt("09:00");
+        await PunchAt("08:20");
         await Svc().SubmitLateAsync("ngủ quên");
         await As("nv001@t.local").DecideLateAsync(E("NV003"), Today, false);
         await PunchAt("17:30");
         var r = (await Svc().GetDayAsync(E("NV003"), Today))!;
         var c = Core.Rules.AttendanceRules.Calc(AttendanceService.ToInput(r), Today, await Svc().RuleContextAsync())!;
         Assert.Equal("no", r.LateStatus);
-        Assert.Equal(60, c.Late);
+        Assert.Equal(20, c.Late);
     }
 
     [Fact]

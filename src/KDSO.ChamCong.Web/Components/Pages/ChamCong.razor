@@ -71,9 +71,13 @@
                 {
                     <div class="al">Đơn đi trễ: @(r.LateStatus == "ok" ? "đã được duyệt, hôm nay tính như đến đúng giờ" : r.LateStatus == "no" ? "bị từ chối, vẫn tính đi muộn" : "đang chờ " + (Access.Emp(r.LateApproverId) is { } lap ? lap.Name + " hoặc Admin" : "Admin") + " duyệt")</div>
                 }
-                else if (r?.CheckIn != null && LateOf(c) > _lateLim && string.IsNullOrEmpty(r.Status))
+                else if (r?.CheckIn != null && string.IsNullOrEmpty(r.Status) && AttendanceRules.LateAction(LateOf(c), _lateLim) is "request")
                 {
                     <div class="al">Vào muộn @Fmt.Dur(LateOf(c)) · <a href="" @onclick="OpenLate" @onclick:preventDefault>Gửi đơn đi trễ</a></div>
+                }
+                else if (r?.CheckIn != null && string.IsNullOrEmpty(r.Status) && AttendanceRules.LateAction(LateOf(c), _lateLim) is "offdc")
+                {
+                    <div class="al">Vào muộn @Fmt.Dur(LateOf(c)), quá @_lateLim phút · <a href="@LateOffUrl(r)">Xin nghỉ điều chỉnh</a></div>
                 }
                 @if (c?.Mk > 0)
                 {
@@ -130,7 +134,11 @@
     <p style="margin:0">@_otAsk</p>
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("otask")'>Không</button><button type="button" @onclick="GoOt">Có, gửi đơn OT</button></div>
 </div></dialog>
-<dialog id="offask" aria-labelledby="offask-h"><div class="lf"><h3 id="offask-h">Bạn đang thiếu giờ</h3>
+<dialog id="mkask" aria-labelledby="mkask-h"><div class="lf"><h3 id="mkask-h">Bạn chưa bù đủ giờ</h3>
+    <p style="margin:0">@_mkAsk</p>
+    <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("mkask")'>Ở lại bù tiếp</button><button type="button" @onclick="PunchAnyway">Vẫn ra ca</button></div>
+</div></dialog>
+<dialog id="offask" aria-labelledby="offask-h"><div class="lf"><h3 id="offask-h">@_offTitle</h3>
     <p style="margin:0">@_offAsk</p>
     <div class="btns"><button type="button" class="ghost" @onclick='() => CloseDialog("offask")'>Không</button><button type="button" @onclick="GoOff">Có, xin nghỉ điều chỉnh</button></div>
 </div></dialog>
@@ -230,7 +238,28 @@
         : r.OtOut == null ? ("Ra ca tăng ca", true)
         : ("Đã ra ca tăng ca", false);
 
+    private string _mkAsk = "";
+
     private async Task Punch()
+    {
+        // DECISIONS 65: checking out before today's late is made up asks first.
+        if (MainButton(_mine.Rec).Label == "Ra ca" && await Att.CheckoutShortAsync() is { } s)
+        {
+            _mkAsk = s.Text;
+            StateHasChanged();
+            await ShowDialog("mkask");
+            return;
+        }
+        await DoPunch();
+    }
+
+    private async Task PunchAnyway()
+    {
+        await CloseDialog("mkask");
+        await DoPunch();
+    }
+
+    private async Task DoPunch()
     {
         string? msg = null;
         await Run(async () => msg = await Att.PunchAsync());
@@ -250,19 +279,32 @@
 
     private static int LateOf(DayResult? c) => c == null ? 0 : c.LateRaw > 0 ? c.LateRaw : c.Late;
 
-    /// <summary>Check-in more than the make-up limit (30') late → offer to file đơn đi trễ.</summary>
+    /// <summary>DECISIONS 65: 10–30' late → offer đơn đi trễ; over 30' → offer Nghỉ điều chỉnh for the late part.</summary>
     private async Task AskLate()
     {
         var late = await Att.TodayLateAsync();
-        if (late <= _lateLim) return;
-        await OpenLateCore(late);
+        switch (AttendanceRules.LateAction(late, _lateLim))
+        {
+            case "request": await OpenLateCore(late); break;
+            case "offdc":
+                var inAt = _mine.Rec?.CheckIn ?? Access.Clock.TimeOfDay;
+                _offTitle = "Xin nghỉ điều chỉnh?";
+                _offFrom = Fmt.Hm(_ctx?.Settings.WorkStart); _offTo = Fmt.Hm(inAt);
+                _offAsk = $"Bạn vào ca lúc {Fmt.Hm(inAt)}, muộn {Fmt.Dur(late)} so với giờ vào ca {_offFrom}. Muộn quá {_lateLim} phút thì không gửi đơn đi trễ và không bù giờ được (cũng như ra ca quá {_lateLim} phút được tính OT). Bạn có muốn gửi off điều chỉnh cho khoảng {_offFrom}–{_offTo} không?";
+                StateHasChanged();
+                await ShowDialog("offask");
+                break;
+        }
     }
 
     private async Task OpenLate()
     {
         var late = await Att.TodayLateAsync();
-        if (late > _lateLim) await OpenLateCore(late);
+        if (AttendanceRules.LateAction(late, _lateLim) == "request") await OpenLateCore(late);
     }
+
+    private string LateOffUrl(Attendance r) =>
+        $"/nghi-phep?dc={Access.Clock.Today:yyyy-MM-dd}&tu={Fmt.Hm(_ctx?.Settings.WorkStart)}&den={Fmt.Hm(r.CheckIn)}";
 
     private async Task OpenLateCore(int late)
     {
@@ -330,7 +372,7 @@
         await ShowDialog("otask");
     }
 
-    private string _offAsk = "", _offFrom = "", _offTo = "";
+    private string _offAsk = "", _offFrom = "", _offTo = "", _offTitle = "Bạn đang thiếu giờ";
 
     /// <summary>DECISIONS 33: check-out before shift end with fewer hours than the shift → offer to file Nghỉ điều chỉnh.</summary>
     private async Task AskShort()
@@ -345,6 +387,7 @@
         var c = AttendanceRules.Calc(AttendanceService.ToInput(rec), day, _ctx);
         if (c == null || c.Mins >= sh.Std) return;
         var miss = sh.Std - c.Mins;
+        _offTitle = "Bạn đang thiếu giờ";
         _offFrom = Fmt.Hm(outAt); _offTo = Fmt.Hm(TimeSpan.FromMinutes(sh.End));
         _offAsk = $"Bạn ra ca lúc {Fmt.Hm(outAt)}, trước giờ hết ca {Fmt.Hm(TimeSpan.FromMinutes(sh.End))}. Hôm nay mới làm {Fmt.Num(c.Mins / 60m)}/{Fmt.Num(sh.Std / 60m)} giờ, còn thiếu {Fmt.Num(miss / 60m)} giờ. Bạn có muốn xin nghỉ điều chỉnh (off điều chỉnh) cho phần thiếu không?";
         StateHasChanged();

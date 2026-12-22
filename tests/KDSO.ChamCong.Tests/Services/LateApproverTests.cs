@@ -16,7 +16,7 @@ namespace KDSO.ChamCong.Tests.Services;
 public sealed class LateApproverTests : IAsyncLifetime
 {
     private readonly string _cs = $"Server=(localdb)\\MSSQLLocalDB;Database=KdsoTest_lap_{Guid.NewGuid():N};Trusted_Connection=True;TrustServerCertificate=True";
-    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 11, 9, 30, 0, TimeSpan.FromHours(7)));
+    private readonly FakeTimeProvider _time = new(new DateTimeOffset(2026, 12, 11, 8, 25, 0, TimeSpan.FromHours(7)));
     private static readonly DateTime Today = new(2026, 12, 11);
 
     private AppDbContext Db() => new(new DbContextOptionsBuilder<AppDbContext>().UseSqlServer(_cs).Options);
@@ -40,7 +40,7 @@ public sealed class LateApproverTests : IAsyncLifetime
         db.Employees.Add(new Employee { Id = E("NV003"), Code = "NV003", Name = "Nhân viên Ba", Email = "nv003@t.local", Sort = 3, ManagerId = E("NV002"), JoinDate = new DateTime(2025, 1, 1) });
         db.Employees.Add(new Employee { Id = E("NV004"), Code = "NV004", Name = "Nhân viên Bốn", Email = "nv004@t.local", Sort = 4, JoinDate = new DateTime(2025, 1, 1) });
         await db.SaveWithIdsAsync("users");
-        // NV003 checks in 09:30, 90' late.
+        // NV003 checks in 08:25, 25' late (DECISIONS 65: đơn đi trễ is for 10–30').
         await As("NV003").PunchAsync();
     }
 

@@ -168,7 +168,11 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         var ctx = await RuleContextAsync();
         var late = await TodayLateAsync();
         var lim = ctx.Settings.LateMakeupMax;
-        if (late <= lim) throw new InvalidOperationException($"Chỉ gửi đơn đi trễ khi vào ca muộn hơn {lim} phút");
+        switch (AttendanceRules.LateAction(late, lim))
+        {
+            case "": throw new InvalidOperationException($"Muộn dưới {AttendanceRules.LateRequestMin} phút không cần gửi đơn đi trễ");
+            case "offdc": throw new InvalidOperationException($"Muộn quá {lim} phút thì không gửi đơn đi trễ, hãy xin nghỉ điều chỉnh cho phần đến muộn");
+        }
         var r = await db.Attendance.FirstAsync(a => a.EmployeeId == me && a.WorkDate == today);
         if (r.LateStatus is "ok") throw new InvalidOperationException("Đơn đi trễ hôm nay đã được duyệt");
         r.LateStatus = "wait"; r.LateReason = reason.Trim(); r.LateRequestedAt = DateTimeOffset.UtcNow;
@@ -182,6 +186,36 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         await db.SaveChangesAsync();
         notifier.Publish(new ChangeEvent("attendance", me, today));
         notifier.Publish(new ChangeEvent("notifications", null, null));
+    }
+
+    public sealed record LateShort(int Late, int Done, int Owed)
+    {
+        public string Text =>
+            $"Hôm nay bạn vào muộn {Fmt.Dur(Late)}, {(Done > 0 ? "mới bù " + Fmt.Dur(Done) : "chưa bù phút nào")}, còn thiếu {Fmt.Dur(Owed)}. " +
+            "Bạn chưa bù đủ giờ, bạn có chắc muốn ra ca lúc này không? Phần thiếu chỉ bù được trong tuần này, sang tuần sau không bù được nữa.";
+    }
+
+    /// <summary>DECISIONS 65: checking out now, how much of today's late (up to the 30′ make-up limit) would still be
+    /// owed after today's stay and the week's spare time. Null when nothing is owed, or the late needs no make-up
+    /// (approved đơn đi trễ, a leave, or more than 30′ late, which goes to Nghỉ điều chỉnh).</summary>
+    public async Task<LateShort?> CheckoutShortAsync()
+    {
+        await access.LoadAsync();
+        var me = access.MeEmp();
+        if (me == null) return null;
+        var ctx = await RuleContextAsync();
+        var today = ctx.Today;
+        var seg = AttendanceRules.WeekSegment(today);
+        DateTime wa = seg[0], wb = seg[seg.Count - 1];
+        var recs = await db.Attendance.AsNoTracking().Include(r => r.Ot)
+            .Where(r => r.EmployeeId == me && r.WorkDate >= wa && r.WorkDate <= wb).ToListAsync();
+        var r = recs.FirstOrDefault(x => x.WorkDate == today);
+        if (r?.CheckIn == null || r.CheckOut != null || !string.IsNullOrEmpty(r.Status) || r.LateStatus is "ok" or "wait") return null;
+        var inputs = recs.ToDictionary(x => x.WorkDate, x => ToInput(x));
+        inputs[today].Out = access.Clock.TimeOfDay;
+        var c = AttendanceRules.CalcW(d => inputs.TryGetValue(d, out var x) ? x : null, today, ctx);
+        if (c == null || c.LateRaw <= 0 || c.LateRaw > ctx.Settings.LateMakeupMax || c.Late <= 0) return null;
+        return new LateShort(c.LateRaw, c.Mk + c.Wk, c.Late);
     }
 
     /// <summary>End of the "please approve" notification; the bell links these to the approval table.</summary>

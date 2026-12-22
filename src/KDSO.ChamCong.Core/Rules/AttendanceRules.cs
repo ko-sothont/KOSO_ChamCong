@@ -232,6 +232,14 @@ public static class AttendanceRules
         return o;
     }
 
+    /// <summary>DECISIONS 65: below this many minutes late no đơn đi trễ is needed.</summary>
+    public const int LateRequestMin = 10;
+
+    /// <summary>DECISIONS 65: what a late check-in calls for. "" under 10′; "request" (đơn đi trễ) from 10′ up to the
+    /// make-up limit (30′); "offdc" (Nghỉ điều chỉnh) beyond it, like leaving more than 30′ late counts as OT.</summary>
+    public static string LateAction(int late, int limit) =>
+        late < LateRequestMin ? "" : late <= limit ? "request" : "offdc";
+
     /// <summary>Monday..Sunday week of the day, limited to days in the same month.</summary>
     public static IReadOnlyList<DateTime> WeekSegment(DateTime ds)
     {

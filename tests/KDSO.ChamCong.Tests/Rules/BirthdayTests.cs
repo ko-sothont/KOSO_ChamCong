@@ -2,6 +2,20 @@ using KDSO.ChamCong.Core.Rules;
 
 namespace KDSO.ChamCong.Tests.Rules;
 
+/// <summary>DECISIONS 65: under 10' nothing, 10–30' đơn đi trễ, over 30' Nghỉ điều chỉnh.</summary>
+public class LateActionTests
+{
+    [Theory]
+    [InlineData(0, "")]
+    [InlineData(9, "")]
+    [InlineData(10, "request")]
+    [InlineData(30, "request")]
+    [InlineData(31, "offdc")]
+    [InlineData(337, "offdc")]
+    public void Late_minutes_pick_the_action(int late, string action) =>
+        Assert.Equal(action, AttendanceRules.LateAction(late, 30));
+}
+
 /// <summary>DECISIONS 63: late minutes of an hour or more read as hours and minutes.</summary>
 public class DurationTextTests
 {
