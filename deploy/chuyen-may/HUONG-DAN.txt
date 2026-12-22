@@ -1,0 +1,51 @@
+CHUYỂN WEB CHẤM CÔNG KOSO SANG MÁY CHỦ MỚI
+==========================================
+
+Gói gồm:
+  1-MAY-CU-sao-luu.bat     chạy trên MÁY CŨ lúc chuyển
+  2-MAY-MOI-cai-dat.bat    chạy trên MÁY MỚI
+  app\                     bản web đã đóng gói (máy mới KHÔNG cần cài .NET)
+  du-lieu\                 bản sao lưu dữ liệu (bước 1 tạo ra)
+  bi-mat\                  cấu hình có khoá Google và khoá đường hầm Cloudflare. KHÔNG gửi cho ai.
+  cai-dat\                 các tệp lệnh
+
+Toàn bộ dữ liệu (nhân viên, chấm công, đơn nghỉ, OT, bảng công...) được chuyển. Mật khẩu của nhân viên giữ nguyên.
+
+
+A. CHUẨN BỊ MÁY MỚI (làm trước, lúc nào cũng được)
+----------------------------------------------------
+1. Máy mới chạy Windows 10/11 hoặc Windows Server, luôn bật, có mạng.
+2. Cài SQL Server 2022 Express (miễn phí của Microsoft):
+   tìm "SQL Server 2022 Express download" trên trang của Microsoft, tải về, chạy, chọn "Basic", đồng ý điều khoản, chờ cài xong.
+3. Đăng nhập máy mới bằng tài khoản có quyền Administrator.
+
+
+B. NGÀY CHUYỂN (web tạm ngừng khoảng 10-15 phút)
+--------------------------------------------------
+1. Báo nhân viên tạm ngừng chấm công vài phút.
+2. Trên MÁY CŨ: bấm đúp 1-MAY-CU-sao-luu.bat, chọn Yes khi Windows hỏi quyền.
+   Tệp này dừng web, dừng đường hầm Cloudflare trên máy cũ và sao lưu dữ liệu MỚI NHẤT vào du-lieu\.
+3. Chép CẢ THƯ MỤC GÓI sang máy mới (USB hoặc thư mục chia sẻ).
+4. Trên MÁY MỚI: bấm đúp 2-MAY-MOI-cai-dat.bat, chọn Yes.
+   Tệp này khôi phục dữ liệu, cài web vào C:\KosoChamCong thành dịch vụ "KosoChamCong" (tự chạy khi mở máy,
+   tự bật lại nếu bị tắt), mở cổng 5174 cho mạng nội bộ, cài cloudflared và nối koso-nghiphep.com về máy mới.
+   Cuối cùng nó in ra địa chỉ web trong công ty, ví dụ http://192.168.1.20:5174
+5. Mở địa chỉ đó, đăng nhập thử, xem Bảng công có đủ dữ liệu. Thử https://koso-nghiphep.com
+6. Báo nhân viên địa chỉ mới trong công ty. Địa chỉ koso-nghiphep.com giữ nguyên.
+7. XOÁ thư mục bi-mat\ trên USB / thư mục chia sẻ.
+
+
+C. NẾU CẦN QUAY LẠI MÁY CŨ
+---------------------------
+Trên máy mới: services.msc, dừng "KOSO Cham cong (web)" và "Cloudflared agent".
+Trên máy cũ: services.msc, đặt "Cloudflared agent" về Automatic, bấm Start; chạy lại web như trước.
+Lưu ý: dữ liệu chấm công nhập trên máy mới sẽ không có trên máy cũ.
+
+
+D. VỀ SAU
+---------
+- Web tự chạy khi mở máy mới. Máy mới phải luôn bật thì nhân viên mới dùng được.
+- Xem / khởi động lại: services.msc, dịch vụ "KOSO Cham cong (web)".
+- Web không lên: Event Viewer > Windows Logs > Application.
+- Chạy lại 2-MAY-MOI-cai-dat.bat KHÔNG ghi đè dữ liệu đang có trên máy mới.
+  Chỉ khi muốn thay bằng bản sao lưu trong gói mới chạy:  2-MAY-MOI-cai-dat.bat -Replace

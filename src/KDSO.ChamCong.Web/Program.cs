@@ -10,6 +10,8 @@ using Microsoft.EntityFrameworkCore;
 using System.Threading.RateLimiting;
 
 var builder = WebApplication.CreateBuilder(args);
+// DECISIONS 66: runs as the Windows service "KosoChamCong" on the server; no effect when started from a console.
+builder.Services.AddWindowsService(o => o.ServiceName = "KosoChamCong");
 
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddCascadingAuthenticationState();
