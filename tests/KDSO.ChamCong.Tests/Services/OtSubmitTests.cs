@@ -132,6 +132,25 @@ public sealed class OtSubmitTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Todays_hours_cannot_be_edited_to_a_time_still_ahead()
+    {
+        AttendanceService Att(string emp)
+        {
+            var access = new AccessService(Db(), new User(emp.ToLowerInvariant() + "@t.local"), new VnClock(_time));
+            return new AttendanceService(Db(), access, new ChangeNotifier());
+        }
+        // Now is 11/12/2026 10:00. Leaving at 17:30 today has not happened yet.
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => Att("NV003").EditAsync(E("NV003"), Today, T("08:00"), T("17:30"), "về muộn"));
+        Assert.Contains("17:30", ex.Message);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Att("NV001").ProxyAsync(E("NV003"), Today, T("08:00"), T("17:30"), "hộ"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Att("NV003").EditAsync(E("NV003"), Today, T("10:30"), null, "x"));
+        Assert.Null(Db().Attendance.Single(a => a.EmployeeId == E("NV003") && a.WorkDate == Today).CheckOut);
+        // Times already past are fine today; yesterday any time is fine.
+        await Att("NV003").EditAsync(E("NV003"), Today, T("08:00"), T("09:30"), "ra sớm");
+        await Att("NV003").EditAsync(E("NV003"), Yesterday, T("08:00"), T("17:30"), "sửa hôm qua");
+    }
+
+    [Fact]
     public void Late_notice_needs_two_working_days_ahead()
     {
         // Wednesday 16/12/2026: Thu 17 and Fri 18 are the two working days, so Fri is on time, Thu is late.

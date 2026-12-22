@@ -244,6 +244,16 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         notifier.Publish(new ChangeEvent("notifications", null, null));
     }
 
+    /// <summary>DECISIONS 64: today's hours cannot be set to a time that has not come yet; from the next day they can.</summary>
+    private void NotAhead(DateTime day, TimeSpan? @in, TimeSpan? @out)
+    {
+        if (day.Date != access.Clock.Today) return;
+        var now = access.Clock.TimeOfDay;
+        foreach (var (t, what) in new[] { (@in, "giờ vào"), (@out, "giờ ra") })
+            if (t is { } v && v > now)
+                throw new InvalidOperationException($"Chưa tới {Fmt.Hm(v)} nên chưa sửa {what} thành {Fmt.Hm(v)} được. Không sửa giờ trước cho tương lai, qua ngày mai mới sửa được");
+    }
+
     private static void Validate(TimeSpan? @in, TimeSpan? @out)
     {
         if (@in == null && @out != null) throw new InvalidOperationException("Cần có giờ vào");
@@ -263,6 +273,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         access.Demand(empId != me, "Không chấm công hộ cho chính mình");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do chấm công hộ");
         if (day.Date > access.Clock.Today) throw new InvalidOperationException("Không chấm công cho ngày tương lai");
+        NotAhead(day, @in, @out);
         await using var tx = await db.Database.BeginTransactionAsync();
         var rec = await SaveTimesAsync(empId, day.Date, @in, @out, reason.Trim(), "proxy");
         await AddDefaultAllocationAsync(rec);
@@ -285,6 +296,7 @@ public sealed class AttendanceService(AppDbContext db, AccessService access, Cha
         access.Demand(self || access.IsAdmin(), "Bạn chỉ sửa được giờ của chính mình. Sửa giờ nhân viên khác do Admin làm");
         if (string.IsNullOrWhiteSpace(reason)) throw new InvalidOperationException("Cần ghi lý do sửa giờ");
         if (day.Date > access.Clock.Today) throw new InvalidOperationException("Không sửa giờ cho ngày tương lai");
+        NotAhead(day, @in, @out);
         if (self && !access.IsAdmin() && await access.MonthLockedAsync(empId, day))
             throw new InvalidOperationException("Bảng công tháng này đã gửi và khoá. Cần sửa hãy liên hệ Admin");
         await using var tx = await db.Database.BeginTransactionAsync();
